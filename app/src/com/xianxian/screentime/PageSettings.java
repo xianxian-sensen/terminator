@@ -54,15 +54,23 @@ public class PageSettings {
             s1 += " · 最早 " + f.format(new java.util.Date(firstTs));
         }
         Painter.text(c, s1, Painter.dp(20), y + Painter.dp(22), 11, Painter.MUTED, Painter.CJK);
-        Painter.text(c, "一行事件一条 CSV，导出到 App 的外部目录", Painter.dp(20), y + Painter.dp(40), 11,
+        Painter.text(c, "一行事件一条记录，导出时自己选存哪儿", Painter.dp(20), y + Painter.dp(40), 11,
                 Painter.FAINT, Painter.CJK);
 
         float objY = y + Painter.dp(58);
-        float obw = Painter.dp(110), obh = Painter.dp(36);
-        Painter.round(c, Painter.dp(20), objY, Painter.dp(20) + obw, objY + obh, 8f, Painter.S1);
-        Painter.textC(c, "导出 CSV", Painter.dp(20) + obw / 2f, objY + obh / 2f + Painter.dp(4), 12,
-                Painter.FG, Painter.CJK);
-        Painter.hit(objY, objY + obh, "export");
+        float obh = Painter.dp(36);
+        String[] names2 = {"导出备份", "恢复备份"};
+        String[] keys = {"export", "import"};
+        float bw2 = (w - Painter.dp(40) - Painter.dp(8)) / 2f;
+        for (int i = 0; i < 2; i++) {
+            float bx = Painter.dp(20) + i * (bw2 + Painter.dp(8));
+            Painter.round(c, bx, objY, bx + bw2, objY + obh, 8f, Painter.S1);
+            Painter.textC(c, names2[i], bx + bw2 / 2f, objY + obh / 2f + Painter.dp(4), 12,
+                    Painter.FG, Painter.CJK);
+            Painter.hit(bx, objY, bx + bw2, objY + obh, keys[i]);
+        }
+        Painter.text(c, "导出给一个 CSV，换手机把它导回来就行", Painter.dp(20), objY + obh + Painter.dp(20),
+                11, Painter.FAINT, Painter.CJK);
         y = objY + obh + Painter.dp(34);
 
         Painter.hr(c, w, y);

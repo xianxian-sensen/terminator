@@ -125,9 +125,9 @@ public class PageRetro {
 
         // 导出按钮
         float by = y + Painter.dp(62);
-        float bw = Painter.dp(96), bh = Painter.dp(34);
+        float bw = Painter.dp(104), bh = Painter.dp(34);
         Painter.round(c, Painter.dp(20), by, Painter.dp(20) + bw, by + bh, 8f, Painter.S1);
-        Painter.textC(c, "导出 CSV", Painter.dp(20) + bw / 2f, by + bh / 2f + Painter.dp(4), 12,
+        Painter.textC(c, "导出备份", Painter.dp(20) + bw / 2f, by + bh / 2f + Painter.dp(4), 12,
                 Painter.FG, Painter.CJK);
         Painter.hit(by, by + bh, "export");
         y = by + bh;

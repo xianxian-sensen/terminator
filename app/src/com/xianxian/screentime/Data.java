@@ -304,6 +304,39 @@ public class Data {
         return v;
     }
 
+    /** 只要今天的亮屏总时长，不读图标不建会话，给后台定时检查用 */
+    public static long screenOnToday(Context ctx) {
+        try {
+            UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
+            if (usm == null) return 0;
+            Calendar cal = Calendar.getInstance();
+            cal.set(Calendar.HOUR_OF_DAY, 0);
+            cal.set(Calendar.MINUTE, 0);
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            long dayStart = cal.getTimeInMillis();
+            long now = System.currentTimeMillis();
+            UsageEvents ue = usm.queryEvents(dayStart, now);
+            UsageEvents.Event e = new UsageEvents.Event();
+            boolean on = false;
+            long onStart = 0, total = 0;
+            while (ue != null && ue.hasNextEvent()) {
+                ue.getNextEvent(e);
+                int t = mapType(e.getEventType());
+                if (t == T_SCREEN_ON) {
+                    if (!on) { on = true; onStart = e.getTimeStamp(); }
+                } else if (t == T_SCREEN_OFF && on) {
+                    on = false;
+                    total += Math.max(0, e.getTimeStamp() - onStart);
+                }
+            }
+            if (on) total += Math.max(0, now - onStart);
+            return total;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     // ------------------------------------------------------------ 系统诊断 / 旧接口
     public static java.util.ArrayList<DayStat> probe(Context ctx, int daysBack) {
         java.util.ArrayList<DayStat> out = new java.util.ArrayList<>();

@@ -11,7 +11,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Scroller;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -268,28 +267,11 @@ public class UI {
             }
         }
 
-        void toast(final String s) {
-            h.post(new Runnable() {
-                public void run() {
-                    Toast.makeText(act, s, Toast.LENGTH_SHORT).show();
-                }
-            });
-        }
-
-        void exportCsv() {
-            toast("正在导出…");
-            new Thread(new Runnable() {
-                public void run() {
-                    final String r = Store.exportCsv(act);
-                    toast(r == null ? "导出失败" : "已导出到 " + r);
-                }
-            }).start();
-        }
-
         void onHit(String key) {
             if (key.startsWith("limit:")) {
                 limitMin = Integer.parseInt(key.substring(6));
                 Prefs.setLimitMin(act, limitMin);
+                Store.scheduleLimit(act);
                 if (vm != null) vm.limitMin = limitMin;
                 invalidate();
                 return;
@@ -297,11 +279,16 @@ public class UI {
             if (key.equals("remind")) {
                 remind = !remind;
                 Prefs.setRemind(act, remind);
+                Store.scheduleLimit(act);
                 invalidate();
                 return;
             }
             if (key.equals("export")) {
-                exportCsv();
+                act.exportBackup();
+                return;
+            }
+            if (key.equals("import")) {
+                act.importBackup();
                 return;
             }
             if (key.equals("grant")) {

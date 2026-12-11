@@ -196,6 +196,109 @@ public class Store extends SQLiteOpenHelper {
         }
     }
 
+    /** 备份：把整张表写成 CSV，写到用户选的 Uri */
+    public static String writeCsvToUri(Context ctx, android.net.Uri uri) {
+        Cursor c = null;
+        Store s = null;
+        try {
+            s = new Store(ctx);
+            c = s.getReadableDatabase().rawQuery(
+                    "SELECT ts, type, pkg, dur FROM ev ORDER BY ts", null);
+            java.io.OutputStream os = ctx.getContentResolver().openOutputStream(uri);
+            if (os == null) return null;
+            java.io.BufferedWriter bw = new java.io.BufferedWriter(
+                    new java.io.OutputStreamWriter(os, "UTF-8"));
+            java.text.SimpleDateFormat fmt =
+                    new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA);
+            bw.write("ts,time,type,type_name,package,dur_sec\n");
+            int n = 0;
+            while (c.moveToNext()) {
+                long ts = c.getLong(0);
+                int type = c.getInt(1);
+                String pkg = c.getString(2);
+                long dur = c.getLong(3);
+                bw.write("" + ts);
+                bw.write(',');
+                bw.write(fmt.format(new java.util.Date(ts)));
+                bw.write(',');
+                bw.write("" + type);
+                bw.write(',');
+                bw.write(typeName(type));
+                bw.write(',');
+                bw.write(pkg == null ? "" : pkg);
+                bw.write(',');
+                bw.write("" + (dur / 1000L));
+                bw.write('\n');
+                n++;
+            }
+            bw.flush();
+            bw.close();
+            s.close();
+            return "" + n;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            try { if (c != null) c.close(); } catch (Throwable ignored) { }
+            try { if (s != null) s.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** 恢复：读 CSV，按 (ts,type,pkg) 去重插入，返回新增条数 */
+    public static long importCsvFromUri(Context ctx, android.net.Uri uri) {
+        java.io.BufferedReader br = null;
+        Store s = null;
+        try {
+            java.io.InputStream is = ctx.getContentResolver().openInputStream(uri);
+            if (is == null) return -1;
+            br = new java.io.BufferedReader(new java.io.InputStreamReader(is, "UTF-8"));
+            s = new Store(ctx);
+            SQLiteDatabase db = s.getWritableDatabase();
+            long added = 0;
+            String line;
+            db.beginTransaction();
+            try {
+                while ((line = br.readLine()) != null) {
+                    line = line.trim();
+                    if (line.length() == 0) continue;
+                    if (line.startsWith("ts,")) continue;   // 表头
+                    String[] f = line.split(",", -1);
+                    if (f.length < 3) continue;
+                    long ts;
+                    int type;
+                    try {
+                        ts = Long.parseLong(f[0].trim());
+                        type = Integer.parseInt(f[2].trim());
+                    } catch (Throwable t) {
+                        continue;
+                    }
+                    ContentValues v = new ContentValues();
+                    v.put("ts", ts);
+                    v.put("type", type);
+                    String pkg = f.length > 4 ? f[4] : "";
+                    v.put("pkg", pkg == null ? "" : pkg);
+                    long dur = 0;
+                    if (f.length > 5) {
+                        try { dur = Long.parseLong(f[5].trim()) * 1000L; } catch (Throwable ignored) { }
+                    }
+                    v.put("dur", dur);
+                    if (db.insertWithOnConflict("ev", null, v, SQLiteDatabase.CONFLICT_IGNORE) > 0) {
+                        added++;
+                    }
+                }
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+            s.close();
+            return added;
+        } catch (Throwable t) {
+            return -1;
+        } finally {
+            try { if (br != null) br.close(); } catch (Throwable ignored) { }
+            try { if (s != null) s.close(); } catch (Throwable ignored) { }
+        }
+    }
+
     static String typeName(int t) {
         switch (t) {
             case Painter.T_SCREEN_ON: return "screen_on";
@@ -231,6 +334,27 @@ public class Store extends SQLiteOpenHelper {
                 cal.add(Calendar.DAY_OF_MONTH, 1);
             }
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
+        } catch (Throwable t) {
+        }
+        scheduleLimit(ctx);
+    }
+
+    /** 每小时检查一次是否超上限（不依赖用户打开 App） */
+    public static void scheduleLimit(Context ctx) {
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            Intent i = new Intent(ctx, LimitReceiver.class);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, 9, i, flags);
+            // 没设上限就别每小时醒一次，白耗电
+            if (Prefs.limitMin(ctx) <= 0 || !Prefs.remind(ctx)) {
+                am.cancel(pi);
+                return;
+            }
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
+                    System.currentTimeMillis() + 3600000L, pi);
         } catch (Throwable t) {
         }
     }
