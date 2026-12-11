@@ -1,0 +1,4 @@
+build/
+desktop/out/
+*.apk
+debug.keystore

@@ -1,0 +1,409 @@
+package com.xianxian.screentime;
+
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Path;
+import android.graphics.drawable.Drawable;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** 把系统里当天的事件读出来，折成「时间线 + 应用时长」。 */
+public class Data {
+
+    public static final int T_SCREEN_ON = Painter.T_SCREEN_ON;
+    public static final int T_SCREEN_OFF = Painter.T_SCREEN_OFF;
+    public static final int T_UNLOCK = Painter.T_UNLOCK;
+    public static final int T_LOCK = Painter.T_LOCK;
+    public static final int T_APP_OPEN = Painter.T_APP_OPEN;
+    public static final int T_APP_CLOSE = Painter.T_APP_CLOSE;
+    public static final int T_BOOT = Painter.T_BOOT;
+    public static final int T_SHUTDOWN = Painter.T_SHUTDOWN;
+
+    public static class Event {
+        public int type;
+        public long ts;
+        public String pkg;
+        public String label;
+        public long durMs;
+    }
+
+    public static class DayStat {
+        public String date;
+        public String weekday;
+        public int events;
+        public int appEvents;
+        public long screenOnMs;
+        public long aggMs;      // 系统聚合统计里的前台总时长
+    }
+
+    public static class AppUse {
+        public String pkg;
+        public String label;
+        public long ms;
+    }
+
+    public final List<Event> events = new ArrayList<>();
+    public final List<AppUse> apps = new ArrayList<>();
+    public final HashMap<String, Bitmap> icons = new HashMap<>();
+    public final HashMap<String, String> labels = new HashMap<>();
+
+    public long screenOnMs;
+    public long fgMs;
+    public int unlocks;
+    public int switches;
+    public final boolean[] minuteOn = new boolean[1440];
+    public final boolean[] minuteApp = new boolean[1440];
+
+    private static class Raw {
+        long ts;
+        int type;
+        String pkg;
+    }
+
+    public static Data load(Context ctx) {
+        Data d = new Data();
+        long now = System.currentTimeMillis();
+        Calendar cal = Calendar.getInstance();
+        cal.set(Calendar.HOUR_OF_DAY, 0);
+        cal.set(Calendar.MINUTE, 0);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        final long dayStart = cal.getTimeInMillis();
+
+        PackageManager pm = ctx.getPackageManager();
+        UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
+        if (usm == null) return d;
+
+        ArrayList<Raw> raws = new ArrayList<>();
+        try {
+            UsageEvents ue = usm.queryEvents(dayStart, now);
+            UsageEvents.Event e = new UsageEvents.Event();
+            while (ue != null && ue.hasNextEvent()) {
+                ue.getNextEvent(e);
+                int t = mapType(e.getEventType());
+                if (t == 0) continue;
+                Raw r = new Raw();
+                r.ts = e.getTimeStamp();
+                r.type = t;
+                r.pkg = e.getPackageName();
+                raws.add(r);
+            }
+        } catch (Throwable ignored) {
+        }
+        Collections.sort(raws, new Comparator<Raw>() {
+            public int compare(Raw a, Raw b) { return Long.compare(a.ts, b.ts); }
+        });
+
+        final Map<String, Long> appMs = new LinkedHashMap<>();
+        String fgPkg = null;
+        long fgStart = 0;
+        boolean screenOn = false;
+        long screenStart = 0;
+        final HashMap<Long, Long> closeDur = new HashMap<>();
+
+        for (Raw r : raws) {
+            switch (r.type) {
+                case T_SCREEN_ON:
+                    if (!screenOn) { screenOn = true; screenStart = r.ts; }
+                    break;
+                case T_SCREEN_OFF:
+                    if (screenOn) {
+                        markRange(d.minuteOn, screenStart, r.ts, dayStart);
+                        d.screenOnMs += Math.max(0, r.ts - screenStart);
+                        screenOn = false;
+                    }
+                    if (fgPkg != null) {
+                        long dur = Math.max(0, r.ts - fgStart);
+                        add(appMs, fgPkg, dur);
+                        d.fgMs += dur;
+                        markRange(d.minuteApp, fgStart, r.ts, dayStart);
+                        closeDur.put(r.ts, dur);
+                        fgPkg = null;
+                    }
+                    break;
+                case T_UNLOCK:
+                    d.unlocks++;
+                    break;
+                case T_APP_OPEN:
+                    if (r.pkg == null) break;
+                    if (fgPkg != null && !fgPkg.equals(r.pkg)) {
+                        long dur = Math.max(0, r.ts - fgStart);
+                        add(appMs, fgPkg, dur);
+                        d.fgMs += dur;
+                        markRange(d.minuteApp, fgStart, r.ts, dayStart);
+                    }
+                    if (fgPkg == null || !fgPkg.equals(r.pkg)) {
+                        fgPkg = r.pkg;
+                        fgStart = r.ts;
+                        d.switches++;
+                    }
+                    break;
+                case T_APP_CLOSE:
+                    if (r.pkg != null && r.pkg.equals(fgPkg)) {
+                        long dur = Math.max(0, r.ts - fgStart);
+                        add(appMs, fgPkg, dur);
+                        d.fgMs += dur;
+                        markRange(d.minuteApp, fgStart, r.ts, dayStart);
+                        closeDur.put(r.ts, dur);
+                        fgPkg = null;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (screenOn) {
+            markRange(d.minuteOn, screenStart, now, dayStart);
+            d.screenOnMs += Math.max(0, now - screenStart);
+        }
+        if (fgPkg != null) {
+            long dur = Math.max(0, now - fgStart);
+            add(appMs, fgPkg, dur);
+            d.fgMs += dur;
+            markRange(d.minuteApp, fgStart, now, dayStart);
+        }
+
+        // 展示用事件（倒序）
+        for (int i = raws.size() - 1; i >= 0; i--) {
+            Raw r = raws.get(i);
+            if (r.type == T_BOOT || r.type == T_SHUTDOWN) {
+                // 保留，放在时间线里
+            }
+            Event ev = new Event();
+            ev.type = r.type;
+            ev.ts = r.ts;
+            ev.pkg = r.pkg;
+            if (r.type == T_APP_CLOSE) {
+                Long dd = closeDur.get(r.ts);
+                ev.durMs = dd == null ? 0 : dd;
+            }
+            d.events.add(ev);
+            if (d.events.size() >= 400) break;
+        }
+
+        // 应用汇总
+        List<Map.Entry<String, Long>> list = new ArrayList<>(appMs.entrySet());
+        Collections.sort(list, new Comparator<Map.Entry<String, Long>>() {
+            public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) {
+                return Long.compare(b.getValue(), a.getValue());
+            }
+        });
+        for (Map.Entry<String, Long> en : list) {
+            String pkg = en.getKey();
+            AppUse au = new AppUse();
+            au.pkg = pkg;
+            au.ms = en.getValue();
+            au.label = labelOf(pm, pkg);
+            d.apps.add(au);
+            d.labels.put(pkg, au.label);
+            Bitmap bmp = iconOf(pm, pkg, ctx.getResources().getDisplayMetrics().density);
+            if (bmp != null) d.icons.put(pkg, bmp);
+        }
+
+        // 给事件补 label
+        for (Event ev : d.events) {
+            if (ev.pkg != null) {
+                String l = d.labels.get(ev.pkg);
+                if (l == null) {
+                    l = labelOf(pm, ev.pkg);
+                    d.labels.put(ev.pkg, l);
+                }
+                ev.label = l;
+            }
+        }
+        return d;
+    }
+
+    /** 挨个查过去 N 天，看系统还留了多少事件 —— 用来确认能回溯多远。 */
+    public static java.util.ArrayList<DayStat> probe(Context ctx, int daysBack) {
+        java.util.ArrayList<DayStat> out = new java.util.ArrayList<>();
+        UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
+        Calendar c = Calendar.getInstance();
+        c.set(Calendar.HOUR_OF_DAY, 0);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        long todayStart = c.getTimeInMillis();
+        long now = System.currentTimeMillis();
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA);
+        String[] wd = {"日", "一", "二", "三", "四", "五", "六"};
+        for (int i = 0; i <= daysBack; i++) {
+            long start = todayStart - i * 86400000L;
+            long end = (i == 0) ? now : start + 86400000L;
+            DayStat st = new DayStat();
+            st.date = fmt.format(new java.util.Date(start));
+            Calendar cc = Calendar.getInstance();
+            cc.setTimeInMillis(start);
+            st.weekday = "周" + wd[cc.get(Calendar.DAY_OF_WEEK) - 1];
+            try {
+                UsageEvents ue = usm.queryEvents(start, end);
+                UsageEvents.Event e = new UsageEvents.Event();
+                boolean on = false;
+                long onStart = 0;
+                while (ue != null && ue.hasNextEvent()) {
+                    ue.getNextEvent(e);
+                    int t = mapType(e.getEventType());
+                    if (t == 0) continue;
+                    st.events++;
+                    if (t == T_APP_OPEN || t == T_APP_CLOSE) st.appEvents++;
+                    if (t == T_SCREEN_ON) {
+                        on = true;
+                        onStart = e.getTimeStamp();
+                    } else if (t == T_SCREEN_OFF && on) {
+                        on = false;
+                        st.screenOnMs += Math.max(0, e.getTimeStamp() - onStart);
+                    }
+                }
+                if (on) st.screenOnMs += Math.max(0, end - onStart);
+                java.util.List<android.app.usage.UsageStats> agg =
+                        usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end);
+                if (agg != null) {
+                    for (android.app.usage.UsageStats us : agg) {
+                        if (us == null) continue;
+                        long t = us.getTotalTimeInForeground();
+                        if (t > 0) st.aggMs += t;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            out.add(st);
+        }
+        return out;
+    }
+
+    /** 原始诊断：直接看 API 到底吐了什么，不加工。 */
+    public static java.util.ArrayList<String> diag(Context ctx) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
+        long now = System.currentTimeMillis();
+        long d30 = 30L * 86400000L;
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA);
+
+        // A. 过去 30 天的事件
+        int cnt = 0;
+        long min = Long.MAX_VALUE, max = 0;
+        try {
+            UsageEvents ue = usm.queryEvents(now - d30, now);
+            UsageEvents.Event e = new UsageEvents.Event();
+            while (ue != null && ue.hasNextEvent()) {
+                ue.getNextEvent(e);
+                cnt++;
+                long ts = e.getTimeStamp();
+                if (ts < min) min = ts;
+                if (ts > max) max = ts;
+            }
+        } catch (Throwable t) {
+            out.add("A 出错 " + t);
+        }
+        out.add("A 近30天事件 " + cnt);
+        if (cnt > 0) out.add("  最早 " + fmt.format(new java.util.Date(min)) + " 最晚 " + fmt.format(new java.util.Date(max)));
+
+        // B. 未来 30 天（时钟跳变的话这里会有东西）
+        int fc = 0;
+        long fmin = Long.MAX_VALUE;
+        try {
+            UsageEvents ue = usm.queryEvents(now, now + d30);
+            UsageEvents.Event e = new UsageEvents.Event();
+            while (ue != null && ue.hasNextEvent()) {
+                ue.getNextEvent(e);
+                fc++;
+                if (e.getTimeStamp() < fmin) fmin = e.getTimeStamp();
+            }
+        } catch (Throwable t) {
+            out.add("B 出错 " + t);
+        }
+        out.add("B 未来30天事件 " + fc + (fc > 0 ? " 从 " + fmt.format(new java.util.Date(fmin)) : ""));
+
+        // C. 每日聚合桶
+        try {
+            java.util.List<android.app.usage.UsageStats> l = usm.queryUsageStats(
+                    UsageStatsManager.INTERVAL_DAILY, now - d30, now);
+            long total = 0;
+            int n = l == null ? 0 : l.size();
+            if (l != null) for (android.app.usage.UsageStats u : l) if (u != null) total += u.getTotalTimeInForeground();
+            out.add("C 日聚合桶 " + n + " 总 " + (total / 60000L) + " 分");
+        } catch (Throwable t) {
+            out.add("C 出错 " + t);
+        }
+        // D. 月聚合桶
+        try {
+            java.util.List<android.app.usage.UsageStats> l = usm.queryUsageStats(
+                    UsageStatsManager.INTERVAL_MONTHLY, now - 365L * 86400000L, now);
+            out.add("D 月聚合桶 " + (l == null ? 0 : l.size()));
+        } catch (Throwable t) {
+            out.add("D 出错 " + t);
+        }
+        return out;
+    }
+
+    static int mapType(int et) {
+        switch (et) {
+            case UsageEvents.Event.SCREEN_INTERACTIVE: return T_SCREEN_ON;
+            case UsageEvents.Event.SCREEN_NON_INTERACTIVE: return T_SCREEN_OFF;
+            case UsageEvents.Event.KEYGUARD_HIDDEN: return T_UNLOCK;
+            case UsageEvents.Event.KEYGUARD_SHOWN: return T_LOCK;
+            case UsageEvents.Event.ACTIVITY_RESUMED: return T_APP_OPEN;
+            case UsageEvents.Event.ACTIVITY_PAUSED:
+            case UsageEvents.Event.ACTIVITY_STOPPED: return T_APP_CLOSE;
+            case UsageEvents.Event.DEVICE_STARTUP: return T_BOOT;
+            case UsageEvents.Event.DEVICE_SHUTDOWN: return T_SHUTDOWN;
+            default: return 0;
+        }
+    }
+
+    private static void add(Map<String, Long> m, String k, long v) {
+        Long old = m.get(k);
+        m.put(k, (old == null ? 0 : old) + v);
+    }
+
+    private static void markRange(boolean[] arr, long from, long to, long dayStart) {
+        if (to <= from) return;
+        int m0 = (int) ((from - dayStart) / 60000L);
+        int m1 = (int) ((to - dayStart) / 60000L);
+        if (m1 < 0 || m0 > 1439) return;
+        if (m0 < 0) m0 = 0;
+        if (m1 > 1439) m1 = 1439;
+        for (int i = m0; i <= m1 && i < 1440; i++) arr[i] = true;
+    }
+
+    private static String labelOf(PackageManager pm, String pkg) {
+        try {
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            CharSequence cs = pm.getApplicationLabel(ai);
+            if (cs != null && cs.length() > 0) return cs.toString();
+        } catch (Throwable ignored) {
+        }
+        return pkg;
+    }
+
+    private static Bitmap iconOf(PackageManager pm, String pkg, float density) {
+        try {
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            Drawable dr = pm.getApplicationIcon(ai);
+            int size = (int) (26 * density);
+            Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            Path p = new Path();
+            float r = size * 0.24f;
+            p.addRoundRect(0, 0, size, size, r, r, Path.Direction.CW);
+            c.clipPath(p);
+            dr.setBounds(0, 0, size, size);
+            dr.draw(c);
+            return bmp;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+}
