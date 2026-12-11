@@ -11,7 +11,6 @@ import java.util.List;
 public class PageApps {
 
     static final float ROW_H = 68f;
-    static final float ROW_OPEN_H = 104f;
 
     public static float draw(Canvas c, float w, Painter.VM v) {
         float y = Painter.hero(c, w, v, "今日亮屏");
@@ -41,18 +40,11 @@ public class PageApps {
         y += Painter.dp(12);
 
         for (Painter.App a : v.apps) {
-            boolean open = a.pkg != null && a.pkg.equals(v.expandedPkg);
-            if (open) {
-                Painter.hit(y, y + Painter.dp(ROW_OPEN_H), a.pkg);
-                openRow(c, w, y, a, total);
-                y += Painter.dp(ROW_OPEN_H);
-            } else {
-                Painter.hit(y, y + Painter.dp(ROW_H), a.pkg);
-                row(c, w, y, a, total);
-                y += Painter.dp(ROW_H);
-            }
+            Painter.hit(y, y + Painter.dp(ROW_H), "app:" + (a.pkg == null ? "" : a.pkg));
+            row(c, w, y, a, total);
+            y += Painter.dp(ROW_H);
         }
-        Painter.textC(c, "点一行看这个应用今天的时间分布", w / 2f, y + Painter.dp(26), 11,
+        Painter.textC(c, "点一个应用看详情", w / 2f, y + Painter.dp(26), 11,
                 Painter.FAINT, Painter.CJK);
         return y + Painter.dp(56);
     }
@@ -118,50 +110,6 @@ public class PageApps {
         if (f < 0.02f) f = 0.02f;
         Painter.round(c, bx, y + Painter.dp(58), bx + bw * f, y + Painter.dp(61), 1.5f,
                 Cats.color(a.cat));
-
-        Painter.hr(c, w, y + h);
-    }
-
-    static void openRow(Canvas c, float w, float y, Painter.App a, long total) {
-        float h = Painter.dp(ROW_OPEN_H);
-        Painter.rect(c, 0f, y, w, y + h, Painter.S1);
-
-        Painter.icon(c, a.icon, Painter.dp(20), y + Painter.dp(14), Painter.dp(40),
-                a.label, Cats.color(a.cat));
-        float nx = Painter.dp(74);
-        nx += Painter.text(c, a.label, nx, y + Painter.dp(32), 15, Painter.FG, Painter.CJK);
-        Painter.textR(c, Painter.durShort(a.ms), w - Painter.dp(20), y + Painter.dp(32), 13,
-                Painter.FG, Painter.INTER);
-
-        String sub = a.cat;
-        if (total > 0) sub += " · 占应用时长 " + Math.round(a.ms * 100.0 / total) + "%";
-        if (a.opens > 1) sub += " · 打开 " + a.opens + " 次";
-        Painter.text(c, sub, Painter.dp(74), y + Painter.dp(52), 11, Painter.MUTED, Painter.CJK);
-
-        // 24 小时分布微柱
-        float x0 = Painter.dp(74), x1 = w - Painter.dp(20);
-        float base = y + Painter.dp(94), maxH = Painter.dp(30);
-        float gap = Painter.dp(1.5f);
-        float bw = (x1 - x0 - gap * 23) / 24f;
-        for (int hr = 0; hr < 24; hr++) {
-            int cnt = 0;
-            if (a.minutes != null) {
-                for (int k = 0; k < 60; k++) {
-                    int mi = hr * 60 + k;
-                    if (mi < 1440 && a.minutes[mi]) cnt++;
-                }
-            }
-            float bh = maxH * (cnt / 60f);
-            if (bh < Painter.dp(1.5f) && cnt > 0) bh = Painter.dp(1.5f);
-            float bx = x0 + hr * (bw + gap);
-            if (bh > 0) {
-                Painter.round(c, bx, base - bh, bx + bw, base, 1.2f, Cats.color(a.cat));
-            } else {
-                Painter.rect(c, bx, base - Painter.dp(1), bx + bw, base, Painter.BORDER);
-            }
-        }
-        Painter.text(c, "00", x0, base + Painter.dp(12), 9, Painter.FAINT, Painter.INTER);
-        Painter.textR(c, "24", x1, base + Painter.dp(12), 9, Painter.FAINT, Painter.INTER);
 
         Painter.hr(c, w, y + h);
     }

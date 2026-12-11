@@ -41,8 +41,13 @@ public class UI {
         final List<Painter.Day> days = new ArrayList<>();
         int tab = 0;
         int mode = 0;
-        String expanded = null;
         boolean settings = false;
+        String detailPkg = null;
+        Painter.App detailApp;
+        int detailRank, detailTotal;
+        long[] detailDaily;
+        long detailInstall;
+        String detailVersion;
         int limitMin;
         boolean remind;
         boolean seconds;
@@ -136,13 +141,47 @@ public class UI {
             if (data != null) {
                 vm = data.toVM(tab, mode);
                 vm.limitMin = limitMin;
-                vm.expandedPkg = expanded;
                 vm.days.addAll(days);
             } else {
                 vm = null;
             }
+            if (detailPkg != null) loadDetail();
             requestLayout();
             invalidate();
+        }
+
+        void openDetail(String pkg) {
+            if (pkg == null || pkg.length() == 0) return;
+            detailPkg = pkg;
+            scrollY = 0;
+            loadDetail();
+            invalidate();
+        }
+
+        void loadDetail() {
+            detailApp = null;
+            detailRank = 0;
+            detailTotal = 0;
+            detailDaily = null;
+            detailInstall = 0;
+            detailVersion = null;
+            if (detailPkg == null || vm == null) return;
+            for (int i = 0; i < vm.apps.size(); i++) {
+                Painter.App a = vm.apps.get(i);
+                if (detailPkg.equals(a.pkg)) {
+                    detailApp = a;
+                    detailRank = i + 1;
+                    break;
+                }
+            }
+            detailTotal = vm.apps.size();
+            try {
+                detailDaily = Store.appDaily(act, detailPkg, 91);
+                String[] info = Store.appInfo(act, detailPkg);
+                detailInstall = Long.parseLong(info[0]);
+                detailVersion = info[1];
+            } catch (Throwable ignored) {
+            }
         }
 
         // ---------------------------------------------------------- 绘制
@@ -180,7 +219,11 @@ public class UI {
             c.save();
             c.translate(0f, pt);
             try {
-                Painter.header(c, w, settings ? Painter.TAB_SETTINGS : tab);
+                if (detailPkg != null) {
+                    Painter.headerDetail(c, w, detailApp == null ? "应用" : detailApp.label);
+                } else {
+                    Painter.header(c, w, settings ? Painter.TAB_SETTINGS : tab);
+                }
             } catch (Throwable t) {
                 drawError(c, w, t);
             }
@@ -188,6 +231,14 @@ public class UI {
         }
 
         float drawPage(Canvas c, float w) {
+            if (detailPkg != null) {
+                if (detailApp == null) {
+                    Painter.empty(c, w, dp(160), "这个应用今天没有记录");
+                    return dp(300);
+                }
+                return PageAppDetail.draw(c, w, vm, detailApp, detailRank, detailTotal,
+                        detailDaily, detailInstall, detailVersion);
+            }
             if (settings) {
                 return PageSettings.draw(c, w, limitMin, remind, seconds, stored, firstTs);
             }
@@ -250,6 +301,12 @@ public class UI {
         }
 
         boolean back() {
+            if (detailPkg != null) {
+                detailPkg = null;
+                scrollY = 0;
+                invalidate();
+                return true;
+            }
             if (settings) {
                 settings = false;
                 scrollY = 0;
@@ -314,9 +371,10 @@ public class UI {
                 }
                 return;
             }
-            // 应用行：展开 / 收起
-            expanded = key.equals(expanded) ? null : key;
-            rebuild();
+            if (key.startsWith("app:")) {
+                openDetail(key.substring(4));
+                return;
+            }
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
@@ -359,6 +417,12 @@ public class UI {
         void tap(float x, float y, int w) {
             int pt = getPaddingTop();
             float hy = y - pt;
+
+            // 详情页只认返回箭头
+            if (detailPkg != null) {
+                if (Painter.backHit().contains(x, hy)) back();
+                return;
+            }
 
             // 齿轮
             RectF gear = Painter.gearHit(w);

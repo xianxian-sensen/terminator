@@ -7,6 +7,16 @@ import java.util.List;
 /** 周计算的纯逻辑，不碰 Android，桌面预览也能用。 */
 public class Weeks {
 
+    /** 今天 0 点的时间戳 */
+    public static long todayStart() {
+        Calendar cal = Calendar.getInstance();
+        cal.set(Calendar.HOUR_OF_DAY, 0);
+        cal.set(Calendar.MINUTE, 0);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        return cal.getTimeInMillis();
+    }
+
     /** 今天距本周一几天 */
     static int back() {
         Calendar cal = Calendar.getInstance();

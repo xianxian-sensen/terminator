@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import com.xianxian.screentime.Cats;
+import com.xianxian.screentime.PageAppDetail;
 import com.xianxian.screentime.PageApps;
 import com.xianxian.screentime.PageRetro;
 import com.xianxian.screentime.PageSettings;
@@ -76,12 +77,17 @@ public class Preview {
         Canvas hc = new Canvas(head);
         hc.g.setColor(new java.awt.Color(0x08090A));
         hc.g.fillRect(0, 0, pw, hh);
+        if ("detail".equals(page)) {
+            Painter.VM vm = vm();
+            Painter.headerDetail(hc, pw, vm.apps.get(0).label);
+        } else {
         int tab = "timeline".equals(page) ? Painter.TAB_TIMELINE
                 : "apps".equals(page) ? Painter.TAB_APPS
                 : "trend".equals(page) ? Painter.TAB_TREND
                 : "retro".equals(page) ? Painter.TAB_RETRO
                 : Painter.TAB_SETTINGS;
         Painter.header(hc, pw, tab);
+        }
 
         Bitmap body = Bitmap.createBitmap(pw, ph - hh, Bitmap.Config.ARGB_8888);
         Canvas bc = new Canvas(body);
@@ -93,7 +99,20 @@ public class Preview {
         else if ("apps".equals(page)) PageApps.draw(bc, pw, vm());
         else if ("trend".equals(page)) PageTrend.draw(bc, pw, vm());
         else if ("retro".equals(page)) PageRetro.draw(bc, pw, vm(), 18432, ts(0));
-        else PageSettings.draw(bc, pw, 300, true, true, 18432, ts(0));
+        else if ("settings".equals(page)) PageSettings.draw(bc, pw, 300, true, true, 18432, ts(0));
+        else {
+            Painter.VM v = vm();
+            long[] daily = new long[91];
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < 91; i++) {
+                int seed = (int) (((now - (90 - i) * 86400000L) / 86400000L) % 71);
+                double rnd = Math.abs(Math.sin(seed * 7.771) * 43758.5453) % 1.0;
+                daily[i] = (long) (rnd * 1.6 * 3600000L);
+            }
+            daily[90] = v.apps.get(0).ms;
+            PageAppDetail.draw(bc, pw, v, v.apps.get(0), 1, v.apps.size(), daily,
+                    now - 137L * 86400000L, "5.67.230005679");
+        }
 
         g = out.createGraphics();
         g.drawImage(head.img, 0, 0, null);
@@ -127,9 +146,14 @@ public class Preview {
 
         // 会话
         String[][] apps = {
-                {"小红书", "社交", "102"}, {"微信", "社交", "58"}, {"哔哩哔哩", "视频", "41"},
-                {"抖音", "视频", "36"}, {"浏览器", "工具", "24"}, {"设置", "工具", "12"},
-                {"备忘录", "工具", "9"}, {"相册", "影像", "7"},
+                {"小红书", "社交", "102", "com.xingin.xhs"},
+                {"微信", "社交", "58", "com.tencent.mm"},
+                {"哔哩哔哩", "视频", "41", "tv.danmaku.bili"},
+                {"抖音", "视频", "36", "com.ss.android.ugc.aweme"},
+                {"浏览器", "工具", "24", "com.android.chrome"},
+                {"设置", "工具", "12", "com.android.settings"},
+                {"备忘录", "工具", "9", "com.miui.notes"},
+                {"相册", "影像", "7", "com.miui.gallery"},
         };
         // 用真实时间构造一段段
         long[] starts = {ts(20) + 11 * 60000L + 23000L, ts(20) + 15 * 60000L + 7000L,
@@ -141,7 +165,7 @@ public class Preview {
             Painter.Session s = new Painter.Session();
             s.start = starts[i];
             s.end = starts[i] + durMin[i] * 60000L + 17000L;
-            s.pkg = apps[i][0];
+            s.pkg = apps[i][3];
             s.label = apps[i][0];
             s.cat = apps[i][1];
             s.opens = i % 3 == 0 ? 2 : 1;
@@ -152,7 +176,7 @@ public class Preview {
         // 应用
         for (String[] a : apps) {
             Painter.App p = new Painter.App();
-            p.pkg = a[0];
+            p.pkg = a[3];
             p.label = a[0];
             p.cat = a[1];
             p.ms = Long.parseLong(a[2]) * 60000L;

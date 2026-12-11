@@ -159,6 +159,68 @@ public class Store extends SQLiteOpenHelper {
         return dayFull(ctx, dayStart, dayEnd);
     }
 
+    /** 单个应用最近 n 天每天的前台时长（毫秒），最后一个是今天 */
+    public static long[] appDaily(Context ctx, String pkg, int n) {
+        if (n < 1) n = 1;
+        long[] out = new long[n];
+        Cursor c = null;
+        Store s = null;
+        try {
+            long today = History.todayStart();
+            final long from = today - (n - 1) * 86400000L;
+            s = new Store(ctx);
+            c = s.getReadableDatabase().rawQuery(
+                    "SELECT ts, type FROM ev WHERE pkg = ? AND ts >= ? ORDER BY ts",
+                    new String[]{pkg, "" + from});
+            boolean open = false;
+            long start = 0;
+            long now = System.currentTimeMillis();
+            while (c.moveToNext()) {
+                long ts = c.getLong(0);
+                int t = c.getInt(1);
+                if (t == Painter.T_APP_OPEN) {
+                    if (!open) { open = true; start = ts; }
+                } else if (t == Painter.T_APP_CLOSE && open) {
+                    open = false;
+                    addRange(out, from, start, ts);
+                }
+            }
+            if (open) addRange(out, from, start, now);
+        } catch (Throwable ignored) {
+        } finally {
+            try { if (c != null) c.close(); } catch (Throwable ignored) { }
+            try { if (s != null) s.close(); } catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    /** 按天切开一段区间，累加进数组 */
+    static void addRange(long[] out, long from, long a, long b) {
+        if (b <= a) return;
+        int guard = 0;
+        while (a < b && guard++ < 400) {
+            int di = (int) ((a - from) / 86400000L);
+            if (di < 0) { a = from; continue; }
+            if (di >= out.length) break;
+            long dayEnd = from + (di + 1) * 86400000L;
+            long e = Math.min(b, dayEnd);
+            if (e > a) out[di] += e - a;
+            a = e;
+        }
+    }
+
+    /** {安装时间戳, 版本名} */
+    public static String[] appInfo(Context ctx, String pkg) {
+        try {
+            android.content.pm.PackageManager pm = ctx.getPackageManager();
+            android.content.pm.PackageInfo pi = pm.getPackageInfo(pkg, 0);
+            String v = pi.versionName == null ? "" : pi.versionName;
+            return new String[]{"" + pi.firstInstallTime, v};
+        } catch (Throwable t) {
+            return new String[]{"0", ""};
+        }
+    }
+
     /** 把本地存档导成 CSV，放进 App 的外部目录（不用申请存储权限） */
     public static String exportCsv(Context ctx) {
         Cursor c = null;

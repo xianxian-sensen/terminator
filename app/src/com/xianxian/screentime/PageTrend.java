@@ -60,8 +60,7 @@ public class PageTrend {
             float bh = barsH * (float) d.screenOnMs / (float) max;
             if (bh < Painter.dp(2) && d.screenOnMs > 0) bh = Painter.dp(2);
             float bx = x0 + i * (bw + gap);
-            Painter.round(c, bx, barsTop, bx + bw, barsTop + barsH, 3f, Painter.TRACK);
-            int col = d.today ? Painter.ACC : 0xFF3B3F48;
+            int col = d.today ? Painter.ACC : 0xFF474C57;
             if (v.limitMin > 0 && d.screenOnMs > v.limitMin * 60000L) col = Painter.AMBER;
             if (d.today && v.limitMin > 0 && d.screenOnMs > v.limitMin * 60000L) col = Painter.AMBER;
             if (d.screenOnMs > 0) {

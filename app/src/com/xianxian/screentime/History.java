@@ -15,12 +15,7 @@ public class History {
     static final String[] WD = {"日", "一", "二", "三", "四", "五", "六"};
 
     public static long todayStart() {
-        Calendar cal = Calendar.getInstance();
-        cal.set(Calendar.HOUR_OF_DAY, 0);
-        cal.set(Calendar.MINUTE, 0);
-        cal.set(Calendar.SECOND, 0);
-        cal.set(Calendar.MILLISECOND, 0);
-        return cal.getTimeInMillis();
+        return Weeks.todayStart();
     }
 
     /** 一次查询把 n 天的事件全取回来，按天分桶。 */

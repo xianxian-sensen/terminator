@@ -158,7 +158,6 @@ public class Painter {
         public final List<Day> days = new ArrayList<>();   // 老 → 新，最后一个是今天
         public int tab;
         public int mode;              // 时间线：0 会话，1 原始
-        public String expandedPkg;    // 应用页展开的包名
         public int limitMin;          // 每日上限分钟，0 = 没设
         public String hint;           // 空状态提示
     }
@@ -294,6 +293,32 @@ public class Painter {
             x += tw + dp(22);
         }
         hr(c, w, dp(HEADER_H - 1));
+    }
+
+    /** 详情页顶栏：返回箭头 + 标题 */
+    public static void headerDetail(Canvas c, float w, String title) {
+        P.reset();
+        P.setStyle(Paint.Style.STROKE);
+        P.setStrokeWidth(dp(1.8f));
+        P.setColor(MUTED);
+        c.drawLine(dp(30), dp(20), dp(22), dp(26), P);
+        c.drawLine(dp(22), dp(26), dp(30), dp(32), P);
+
+        String t = title == null ? "" : title;
+        float maxW = w - dp(80);
+        float tw = width(t, 18, CJKB);
+        if (tw > maxW) {
+            int n = t.length();
+            while (n > 1 && width(t.substring(0, n) + "…", 18, CJKB) > maxW) n--;
+            t = t.substring(0, n) + "…";
+        }
+        text(c, t, dp(46), dp(32), 18, FG, CJKB);
+        hr(c, w, dp(HEADER_H - 1));
+    }
+
+    /** 返回箭头的可点矩形 */
+    public static RectF backHit() {
+        return new RectF(0f, 0f, dp(48), dp(52));
     }
 
     /** 设置齿轮的可点矩形 */
