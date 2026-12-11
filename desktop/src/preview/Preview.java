@@ -93,7 +93,7 @@ public class Preview {
         else if ("apps".equals(page)) PageApps.draw(bc, pw, vm());
         else if ("trend".equals(page)) PageTrend.draw(bc, pw, vm());
         else if ("retro".equals(page)) PageRetro.draw(bc, pw, vm(), 18432, ts(0));
-        else PageSettings.draw(bc, pw, 300, true, 18432, ts(0));
+        else PageSettings.draw(bc, pw, 300, true, true, 18432, ts(0));
 
         g = out.createGraphics();
         g.drawImage(head.img, 0, 0, null);
@@ -132,14 +132,15 @@ public class Preview {
                 {"备忘录", "工具", "9"}, {"相册", "影像", "7"},
         };
         // 用真实时间构造一段段
-        long[] starts = {ts(20) + 11 * 60000L, ts(20) + 15 * 60000L, ts(20) + 41 * 60000L,
-                ts(21) + 4 * 60000L, ts(21) + 26 * 60000L, ts(21) + 41 * 60000L,
-                ts(22) + 0 * 60000L, ts(22) + 30 * 60000L};
+        long[] starts = {ts(20) + 11 * 60000L + 23000L, ts(20) + 15 * 60000L + 7000L,
+                ts(20) + 41 * 60000L + 51000L, ts(21) + 4 * 60000L + 12000L,
+                ts(21) + 26 * 60000L + 38000L, ts(21) + 41 * 60000L + 9000L,
+                ts(22) + 0 * 60000L + 44000L, ts(22) + 30 * 60000L + 15000L};
         int[] durMin = {36, 26, 17, 5, 15, 4, 9, 12};
         for (int i = 0; i < 8; i++) {
             Painter.Session s = new Painter.Session();
             s.start = starts[i];
-            s.end = starts[i] + durMin[i] * 60000L;
+            s.end = starts[i] + durMin[i] * 60000L + 17000L;
             s.pkg = apps[i][0];
             s.label = apps[i][0];
             s.cat = apps[i][1];

@@ -92,6 +92,10 @@ public class Painter {
     }
 
     static final SimpleDateFormat HM = new SimpleDateFormat("HH:mm", Locale.CHINA);
+    static final SimpleDateFormat HMS = new SimpleDateFormat("HH:mm:ss", Locale.CHINA);
+
+    /** 时间显示是否精确到秒 */
+    public static boolean SECONDS = true;
 
     // ------------------------------------------------------------ 模型
     /** 一段连续的前台使用：打开 → 关闭/切走/息屏 */
@@ -162,12 +166,13 @@ public class Painter {
     // ------------------------------------------------------------ 基础工具
     public static float dp(float v) { return v * DEN; }
 
-    public static String hm(long ts) { return HM.format(new Date(ts)); }
+    public static String hm(long ts) { return (SECONDS ? HMS : HM).format(new Date(ts)); }
     public static String pad2(int v) { return v < 10 ? "0" + v : "" + v; }
 
     public static String durShort(long ms) {
-        long m = Math.round(ms / 60000.0);
-        if (m < 1) return "0m";
+        long s = Math.round(ms / 1000.0);
+        if (s < 60) return s + "s";
+        long m = s / 60;
         if (m < 60) return m + "m";
         long h = m / 60, r = m % 60;
         return r == 0 ? h + "h" : h + "h" + r + "m";

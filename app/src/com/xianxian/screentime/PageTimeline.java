@@ -93,10 +93,15 @@ public class PageTimeline {
                 s.ongoing ? Painter.ACC : Painter.MUTED,
                 s.ongoing ? Painter.CJK : Painter.INTER);
 
-        String range = Painter.hm(s.start) + " – " + (s.ongoing ? "现在" : Painter.hm(s.end));
-        if (s.opens > 1) range += " · 打开 " + s.opens + " 次";
-        Painter.text(c, range, Painter.dp(74), y + Painter.dp(52), 11,
-                s.ongoing ? 0xFFB9BEF0 : Painter.FAINT, Painter.CJK);
+        // 数字用 Inter（等宽、紧凑），中文部分换 CJK
+        int rc = s.ongoing ? 0xFFB9BEF0 : Painter.FAINT;
+        String times = Painter.hm(s.start) + " – " + (s.ongoing ? "" : Painter.hm(s.end));
+        float rx = Painter.dp(74);
+        rx += Painter.text(c, times, rx, y + Painter.dp(52), 11, rc, Painter.INTER);
+        if (s.ongoing) rx += Painter.text(c, "现在", rx, y + Painter.dp(52), 11, rc, Painter.CJK);
+        if (s.opens > 1) {
+            Painter.text(c, " · 打开 " + s.opens + " 次", rx, y + Painter.dp(52), 11, rc, Painter.CJK);
+        }
 
         Painter.hr(c, w, y + h);
     }

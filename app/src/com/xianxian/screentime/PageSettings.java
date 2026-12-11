@@ -8,7 +8,7 @@ import android.graphics.RectF;
 /** 设置页：上限、提醒、数据。 */
 public class PageSettings {
 
-    public static float draw(Canvas c, float w, int limitMin, boolean remind,
+    public static float draw(Canvas c, float w, int limitMin, boolean remind, boolean seconds,
                              int stored, long firstTs) {
         float y = Painter.dp(24);
 
@@ -41,6 +41,14 @@ public class PageSettings {
                 Painter.FAINT, Painter.CJK);
         toggle(c, w - Painter.dp(20) - Painter.dp(42), y - Painter.dp(14), remind);
         Painter.hit(y - Painter.dp(20), y + Painter.dp(26), "remind");
+        y += Painter.dp(44);
+
+        // 秒级时间
+        Painter.text(c, "时间显示到秒", Painter.dp(20), y, 14, Painter.FG, Painter.CJK);
+        Painter.text(c, "关掉的话只显示到分钟", Painter.dp(20), y + Painter.dp(18), 11,
+                Painter.FAINT, Painter.CJK);
+        toggle(c, w - Painter.dp(20) - Painter.dp(42), y - Painter.dp(14), seconds);
+        Painter.hit(y - Painter.dp(20), y + Painter.dp(26), "seconds");
         y += Painter.dp(46);
 
         Painter.hr(c, w, y);

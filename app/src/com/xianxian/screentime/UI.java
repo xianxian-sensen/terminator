@@ -45,6 +45,7 @@ public class UI {
         boolean settings = false;
         int limitMin;
         boolean remind;
+        boolean seconds;
         int stored;
         long firstTs;
         boolean granted;
@@ -102,6 +103,8 @@ public class UI {
             granted = MainActivity.hasUsageAccess(act);
             limitMin = Prefs.limitMin(act);
             remind = Prefs.remind(act);
+            seconds = Prefs.seconds(act);
+            Painter.SECONDS = seconds;
             try {
                 stored = Store.count(act);
                 firstTs = Store.firstTs(act);
@@ -186,7 +189,7 @@ public class UI {
 
         float drawPage(Canvas c, float w) {
             if (settings) {
-                return PageSettings.draw(c, w, limitMin, remind, stored, firstTs);
+                return PageSettings.draw(c, w, limitMin, remind, seconds, stored, firstTs);
             }
             if (!granted || vm == null) {
                 return drawPermission(c, w);
@@ -273,6 +276,13 @@ public class UI {
                 Prefs.setLimitMin(act, limitMin);
                 Store.scheduleLimit(act);
                 if (vm != null) vm.limitMin = limitMin;
+                invalidate();
+                return;
+            }
+            if (key.equals("seconds")) {
+                seconds = !seconds;
+                Prefs.setSeconds(act, seconds);
+                Painter.SECONDS = seconds;
                 invalidate();
                 return;
             }

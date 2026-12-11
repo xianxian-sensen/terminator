@@ -29,6 +29,15 @@ public class Prefs {
         try { p(c).edit().putBoolean("remind", v).apply(); } catch (Throwable ignored) { }
     }
 
+    /** 时间显示精确到秒 */
+    public static boolean seconds(Context c) {
+        try { return p(c).getBoolean("seconds", true); } catch (Throwable t) { return true; }
+    }
+
+    public static void setSeconds(Context c, boolean v) {
+        try { p(c).edit().putBoolean("seconds", v).apply(); } catch (Throwable ignored) { }
+    }
+
     /** 已经提醒过的那一天（0 点时间戳），避免同一天重复提醒 */
     public static long notifiedDay(Context c) {
         try { return p(c).getLong("notified", 0); } catch (Throwable t) { return 0; }
