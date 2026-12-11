@@ -190,6 +190,7 @@ public class Data {
         }
 
         // ---- 第三步：应用汇总
+        final java.util.List<String> customCats = Prefs.customCats(ctx);
         final Map<String, AppUse> byPkg = new LinkedHashMap<>();
         for (Painter.Session s : d.sessions) {
             if (s.pkg == null) continue;
@@ -199,6 +200,7 @@ public class Data {
                 au.pkg = s.pkg;
                 au.label = labelOf(pm, s.pkg);
                 String ov = Prefs.catOverride(ctx, s.pkg);
+                if (ov != null && !Cats.isBuiltin(ov) && !customCats.contains(ov)) ov = null;
                 au.cat = (ov != null && ov.length() > 0) ? ov : Cats.of(s.pkg, au.label);
                 au.minutes = new boolean[1440];
                 byPkg.put(s.pkg, au);

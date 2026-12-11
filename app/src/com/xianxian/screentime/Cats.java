@@ -15,6 +15,16 @@ public class Cats {
     public static final String PHOTO = "影像";
     public static final String OTHER = "其他";
 
+    /** 内置分类，顺序就是设置页里的顺序 */
+    public static final String[] BUILTIN = {SOCIAL, VIDEO, GAME, STUDY, TOOL, SHOP, MUSIC, PHOTO, OTHER};
+
+    /** 自定义分类用这套颜色，按名字散列挑一个 */
+    static final int[] PALETTE = {
+            0xFF5E6AD2, 0xFFD9736A, 0xFFB58BE8, 0xFF4FB286,
+            0xFFE0A458, 0xFF58A6A0, 0xFF7A8DD4, 0xFFC15F8E,
+            0xFF8FA35A, 0xFF6E7681,
+    };
+
     /** 精确包名 → 类别 */
     private static final HashMap<String, String> BY_PKG = new HashMap<>();
 
@@ -70,6 +80,11 @@ public class Cats {
         for (String k : pkgs) BY_PKG.put(k, cat);
     }
 
+    public static boolean isBuiltin(String name) {
+        for (String b : BUILTIN) if (b.equals(name)) return true;
+        return false;
+    }
+
     public static String of(String pkg, String label) {
         if (pkg != null) {
             String c = BY_PKG.get(pkg);
@@ -96,6 +111,9 @@ public class Cats {
         if (SHOP.equals(cat)) return 0xFFE0A458;
         if (MUSIC.equals(cat)) return 0xFF58A6A0;
         if (PHOTO.equals(cat)) return 0xFF7A8DD4;
-        return 0xFF4A4D55;
+        if (OTHER.equals(cat)) return 0xFF4A4D55;
+        // 自定义分类
+        int h = Math.abs(cat == null ? 0 : cat.hashCode());
+        return PALETTE[h % PALETTE.length];
     }
 }

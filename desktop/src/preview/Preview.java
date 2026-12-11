@@ -17,6 +17,8 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import com.xianxian.screentime.Cats;
+
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -94,7 +96,16 @@ public class Preview {
         if ("today".equals(page)) PageToday.draw(bc, pw, vm());
         else if ("todayapps".equals(page)) { Painter.VM t = vm(); t.pm = 1; PageToday.draw(bc, pw, t); }
         else if ("history".equals(page)) PageHistory.draw(bc, pw, vm(), 18432, ts(0));
-        else if ("settings".equals(page)) PageSettings.draw(bc, pw, 300, true, true, 18432, ts(0));
+        else if ("settings".equals(page)) {
+            List<String> cats = new ArrayList<>();
+            cats.add("健身");
+            cats.add("副业");
+            List<Integer> counts = new ArrayList<>();
+            counts.add(2);
+            counts.add(1);
+            PageSettings.draw(bc, pw, 300, true, true, cats, counts,
+                    "社交 2 · 视频 2 · 工具 4 · 影像 1", 18432, ts(0));
+        }
         else {
             Painter.VM v = vm();
             long[] daily = new long[91];
@@ -106,8 +117,13 @@ public class Preview {
             }
             daily[90] = v.apps.get(0).ms;
             boolean pick = "detailpick".equals(page);
+            List<String> catNames = new ArrayList<>();
+            catNames.add("自动");
+            for (String b : Cats.BUILTIN) catNames.add(b);
+            catNames.add("健身");
+            catNames.add("副业");
             PageAppDetail.draw(bc, pw, v, v.apps.get(0), 1, v.apps.size(), daily,
-                    now - 137L * 86400000L, "5.67.230005679", pick ? "社交" : null, pick);
+                    now - 137L * 86400000L, "5.67.230005679", pick ? "社交" : null, pick, catNames);
         }
 
         g = out.createGraphics();

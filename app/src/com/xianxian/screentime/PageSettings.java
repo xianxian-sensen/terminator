@@ -9,7 +9,8 @@ import android.graphics.RectF;
 public class PageSettings {
 
     public static float draw(Canvas c, float w, int limitMin, boolean remind, boolean seconds,
-                             int stored, long firstTs) {
+                             java.util.List<String> customCats, java.util.List<Integer> customCounts,
+                             String builtinSummary, int stored, long firstTs) {
         float y = Painter.dp(24);
 
         Painter.text(c, "每日上限", Painter.dp(20), y + Painter.dp(4), 15, Painter.FG, Painter.CJKB);
@@ -50,6 +51,40 @@ public class PageSettings {
         toggle(c, w - Painter.dp(20) - Painter.dp(42), y - Painter.dp(14), seconds);
         Painter.hit(y - Painter.dp(20), y + Painter.dp(26), "seconds");
         y += Painter.dp(46);
+
+        Painter.hr(c, w, y);
+        y += Painter.dp(26);
+
+        // 分类
+        Painter.text(c, "分类", Painter.dp(20), y, 15, Painter.FG, Painter.CJKB);
+        String add = "+ 新建分类";
+        float aw = Painter.width(add, 11, Painter.CJK);
+        Painter.textR(c, add, w - Painter.dp(20), y, 11, Painter.ACC, Painter.CJK);
+        Painter.hit(w - Painter.dp(20) - aw - Painter.dp(10), y - Painter.dp(16),
+                w - Painter.dp(10), y + Painter.dp(8), "newcat");
+        y += Painter.dp(22);
+
+        if (customCats != null) {
+            for (int i = 0; i < customCats.size(); i++) {
+                float cy = y + Painter.dp(14);
+                Painter.text(c, customCats.get(i), Painter.dp(20), cy, 13, Painter.FG, Painter.CJK);
+                int cnt = customCounts != null && i < customCounts.size() ? customCounts.get(i) : 0;
+                Painter.textR(c, "×", w - Painter.dp(20), cy, 15, Painter.MUTED, Painter.CJK);
+                Painter.hit(w - Painter.dp(42), y, w - Painter.dp(10), y + Painter.dp(28),
+                        "delcat:" + customCats.get(i));
+                Painter.textR(c, cnt + " 个应用", w - Painter.dp(48), cy, 11, Painter.FAINT, Painter.CJK);
+                y += Painter.dp(30);
+            }
+        }
+        if (builtinSummary != null && builtinSummary.length() > 0) {
+            Painter.text(c, "系统猜的分类", Painter.dp(20), y + Painter.dp(14), 10, Painter.FAINT, Painter.CJK);
+            y += Painter.dp(22);
+            Painter.text(c, builtinSummary, Painter.dp(20), y + Painter.dp(10), 11, Painter.MUTED, Painter.CJK);
+            y += Painter.dp(20);
+        }
+        Painter.text(c, "自己建分类，再去应用详情页把应用放进去", Painter.dp(20), y + Painter.dp(8),
+                10, Painter.FAINT, Painter.CJK);
+        y += Painter.dp(24);
 
         Painter.hr(c, w, y);
         y += Painter.dp(26);

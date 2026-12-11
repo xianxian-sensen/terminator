@@ -39,6 +39,10 @@ public class UI {
         Data data;
         Painter.VM vm;
         final List<Painter.Day> days = new ArrayList<>();
+        List<String> catNamesAll = new ArrayList<>();     // 自动 + 内置 + 自定义
+        List<String> customCats = new ArrayList<>();
+        List<Integer> customCounts = new ArrayList<>();
+        String builtinSummary = "";
         int tab = 0;
         int pm = 0;
         int raw = 0;
@@ -149,9 +153,93 @@ public class UI {
             } else {
                 vm = null;
             }
+            buildCats();
             if (detailPkg != null) loadDetail();
             requestLayout();
             invalidate();
+        }
+
+        void buildCats() {
+            catNamesAll = new ArrayList<>();
+            catNamesAll.add("自动");
+            for (String b : Cats.BUILTIN) catNamesAll.add(b);
+
+            List<String> custom = new ArrayList<>();
+            try {
+                custom = Prefs.customCats(act);
+            } catch (Throwable ignored) {
+            }
+            catNamesAll.addAll(custom);
+
+            customCats = custom;
+            customCounts = new ArrayList<>();
+            for (int i = 0; i < custom.size(); i++) customCounts.add(0);
+
+            int[] builtinCount = new int[Cats.BUILTIN.length];
+            if (vm != null) {
+                for (Painter.App a : vm.apps) {
+                    if (a.cat == null) continue;
+                    int ci = custom.indexOf(a.cat);
+                    if (ci >= 0) {
+                        customCounts.set(ci, customCounts.get(ci) + 1);
+                        continue;
+                    }
+                    for (int i = 0; i < Cats.BUILTIN.length; i++) {
+                        if (Cats.BUILTIN[i].equals(a.cat)) {
+                            builtinCount[i]++;
+                            break;
+                        }
+                    }
+                }
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Cats.BUILTIN.length; i++) {
+                if (builtinCount[i] <= 0) continue;
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append(Cats.BUILTIN[i]).append(' ').append(builtinCount[i]);
+            }
+            builtinSummary = sb.toString();
+        }
+
+        void newCategory() {
+            final android.widget.EditText et = new android.widget.EditText(act);
+            et.setHint("比如：健身、副业");
+            et.setSingleLine(true);
+            new android.app.AlertDialog.Builder(act)
+                    .setTitle("新建分类")
+                    .setView(et)
+                    .setPositiveButton("创建", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface d, int which) {
+                            String name = et.getText().toString().trim();
+                            if (name.length() == 0 || name.length() > 10) return;
+                            if (Cats.isBuiltin(name) || "自动".equals(name)) return;
+                            List<String> l = new ArrayList<>();
+                            try {
+                                l = Prefs.customCats(act);
+                            } catch (Throwable ignored) {
+                            }
+                            if (l.contains(name)) return;
+                            l.add(name);
+                            Prefs.setCustomCats(act, l);
+                            reload();
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        }
+
+        void deleteCategory(final String name) {
+            new android.app.AlertDialog.Builder(act)
+                    .setTitle("删除分类「" + name + "」")
+                    .setMessage("归到这个分类的应用会回到自动判断")
+                    .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface d, int which) {
+                            Prefs.removeCustomCat(act, name);
+                            reload();
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
         }
 
         void openDetail(String pkg) {
@@ -247,10 +335,12 @@ public class UI {
                     return dp(300);
                 }
                 return PageAppDetail.draw(c, w, vm, detailApp, detailRank, detailTotal,
-                        detailDaily, detailInstall, detailVersion, detailCatOverride, picking);
+                        detailDaily, detailInstall, detailVersion, detailCatOverride, picking,
+                        catNamesAll);
             }
             if (settings) {
-                return PageSettings.draw(c, w, limitMin, remind, seconds, stored, firstTs);
+                return PageSettings.draw(c, w, limitMin, remind, seconds,
+                        customCats, customCounts, builtinSummary, stored, firstTs);
             }
             if (!granted || vm == null) {
                 return drawPermission(c, w);
@@ -387,6 +477,14 @@ public class UI {
                     scrollY = 0;
                     rebuild();
                 }
+                return;
+            }
+            if (key.equals("newcat")) {
+                newCategory();
+                return;
+            }
+            if (key.startsWith("delcat:")) {
+                deleteCategory(key.substring(7));
                 return;
             }
             if (key.equals("pickcat")) {

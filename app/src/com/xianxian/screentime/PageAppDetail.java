@@ -12,11 +12,9 @@ import java.util.Locale;
 /** 应用详情：点应用列表里的一行就到这里。 */
 public class PageAppDetail {
 
-    public static final String[] CATS = {"自动", "社交", "视频", "游戏", "学习", "工具", "购物", "音乐", "影像", "其他"};
-
     public static float draw(Canvas c, float w, Painter.VM v, Painter.App app, int rank, int total,
                              long[] daily, long installTs, String version,
-                             String catOverride, boolean picking) {
+                             String catOverride, boolean picking, java.util.List<String> catNames) {
         float y = Painter.dp(28);
 
         // ---- 头部
@@ -42,20 +40,21 @@ public class PageAppDetail {
             float gap = Painter.dp(8);
             float bw = (w - Painter.dp(40) - gap * (cols - 1)) / cols;
             float bh = Painter.dp(34);
-            for (int i = 0; i < CATS.length; i++) {
+            int total2 = catNames == null ? 0 : catNames.size();
+            for (int i = 0; i < total2; i++) {
                 int row = i / cols, col = i % cols;
                 float bx = Painter.dp(20) + col * (bw + gap);
                 float by = y + row * (bh + gap);
                 boolean on;
                 if (i == 0) on = (catOverride == null || catOverride.length() == 0);
-                else on = catOverride != null && catOverride.equals(CATS[i]);
+                else on = catOverride != null && catOverride.equals(catNames.get(i));
                 Painter.round(c, bx, by, bx + bw, by + bh, 8f, on ? Painter.ACC : Painter.S1);
-                Painter.textC(c, CATS[i], bx + bw / 2f, by + bh / 2f + Painter.dp(4), 12,
+                Painter.textC(c, catNames.get(i), bx + bw / 2f, by + bh / 2f + Painter.dp(4), 12,
                         on ? 0xFFFFFFFF : Painter.MUTED, on ? Painter.CJKB : Painter.CJK);
                 Painter.hit(bx, by, bx + bw, by + bh,
-                        "setcat:" + (i == 0 ? "auto" : CATS[i]));
+                        "setcat:" + (i == 0 ? "auto" : catNames.get(i)));
             }
-            int rows = (CATS.length + cols - 1) / cols;
+            int rows = (total2 + cols - 1) / cols;
             y += rows * (bh + gap) + Painter.dp(4);
             Painter.textC(c, "选「自动」恢复按包名猜的分类", w / 2f, y + Painter.dp(12), 10,
                     Painter.FAINT, Painter.CJK);
