@@ -124,9 +124,9 @@ public class Store extends SQLiteOpenHelper {
         }
     }
 
-    /** 某一天（按本地日界线）的本地存档统计 */
-    public static long[] dayStats(Context ctx, long dayStart, long dayEnd) {
-        long events = 0, screenOn = 0, appEvents = 0;
+    /** 某一天（按本地日界线）的本地存档统计：{事件数, 亮屏毫秒, 解锁次数, 应用事件数} */
+    public static long[] dayFull(Context ctx, long dayStart, long dayEnd) {
+        long events = 0, screenOn = 0, unlocks = 0, appEvents = 0;
         try {
             Store s = new Store(ctx);
             Cursor c = s.getReadableDatabase().rawQuery(
@@ -139,9 +139,9 @@ public class Store extends SQLiteOpenHelper {
                 int t = c.getInt(1);
                 events++;
                 if (t == Painter.T_APP_OPEN || t == Painter.T_APP_CLOSE) appEvents++;
+                if (t == Painter.T_UNLOCK) unlocks++;
                 if (t == Painter.T_SCREEN_ON) {
-                    on = true;
-                    onStart = ts;
+                    if (!on) { on = true; onStart = ts; }
                 } else if (t == Painter.T_SCREEN_OFF && on) {
                     on = false;
                     screenOn += Math.max(0, ts - onStart);
@@ -152,7 +152,62 @@ public class Store extends SQLiteOpenHelper {
             s.close();
         } catch (Throwable t) {
         }
-        return new long[]{events, screenOn, appEvents};
+        return new long[]{events, screenOn, unlocks, appEvents};
+    }
+
+    public static long[] dayStats(Context ctx, long dayStart, long dayEnd) {
+        return dayFull(ctx, dayStart, dayEnd);
+    }
+
+    /** 把本地存档导成 CSV，放进 App 的外部目录（不用申请存储权限） */
+    public static String exportCsv(Context ctx) {
+        Cursor c = null;
+        Store s = null;
+        try {
+            s = new Store(ctx);
+            c = s.getReadableDatabase().rawQuery(
+                    "SELECT ts, type, pkg, dur FROM ev ORDER BY ts", null);
+            java.io.File dir = ctx.getExternalFilesDir(null);
+            if (dir == null) dir = ctx.getFilesDir();
+            if (dir != null && !dir.exists()) dir.mkdirs();
+            java.io.File f = new java.io.File(dir, "terminator-events.csv");
+            java.io.BufferedWriter bw = new java.io.BufferedWriter(
+                    new java.io.OutputStreamWriter(new java.io.FileOutputStream(f), "UTF-8"));
+            java.text.SimpleDateFormat fmt =
+                    new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA);
+            bw.write("time,type,package,duration_sec\n");
+            while (c.moveToNext()) {
+                bw.write(fmt.format(new java.util.Date(c.getLong(0))));
+                bw.write(',');
+                bw.write(typeName(c.getInt(1)));
+                bw.write(',');
+                bw.write(c.getString(2) == null ? "" : c.getString(2));
+                bw.write(',');
+                bw.write("" + (c.getLong(3) / 1000L));
+                bw.write('\n');
+            }
+            bw.close();
+            return f.getAbsolutePath();
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            try { if (c != null) c.close(); } catch (Throwable ignored) { }
+            try { if (s != null) s.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    static String typeName(int t) {
+        switch (t) {
+            case Painter.T_SCREEN_ON: return "screen_on";
+            case Painter.T_SCREEN_OFF: return "screen_off";
+            case Painter.T_UNLOCK: return "unlock";
+            case Painter.T_LOCK: return "lock";
+            case Painter.T_APP_OPEN: return "app_open";
+            case Painter.T_APP_CLOSE: return "app_close";
+            case Painter.T_BOOT: return "boot";
+            case Painter.T_SHUTDOWN: return "shutdown";
+            default: return "other";
+        }
     }
 
     // ------------------------------------------------------------ 定时

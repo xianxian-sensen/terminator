@@ -19,7 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 把系统里当天的事件读出来，折成「时间线 + 应用时长」。 */
+/** 把系统里当天的事件读出来，折成「连续使用段 + 应用时长 + 分类」。 */
 public class Data {
 
     public static final int T_SCREEN_ON = Painter.T_SCREEN_ON;
@@ -45,17 +45,21 @@ public class Data {
         public int events;
         public int appEvents;
         public long screenOnMs;
-        public long aggMs;      // 系统聚合统计里的前台总时长
+        public long aggMs;
     }
 
     public static class AppUse {
         public String pkg;
         public String label;
+        public String cat;
         public long ms;
+        public int opens;
+        public boolean[] minutes;
     }
 
-    public final List<Event> events = new ArrayList<>();
+    public final List<Painter.Session> sessions = new ArrayList<>();
     public final List<AppUse> apps = new ArrayList<>();
+    public final List<Painter.Raw> raw = new ArrayList<>();
     public final HashMap<String, Bitmap> icons = new HashMap<>();
     public final HashMap<String, String> labels = new HashMap<>();
 
@@ -64,12 +68,12 @@ public class Data {
     public int unlocks;
     public int switches;
     public final boolean[] minuteOn = new boolean[1440];
-    public final boolean[] minuteApp = new boolean[1440];
 
-    private static class Raw {
+    private static class R {
         long ts;
         int type;
         String pkg;
+        long dur;
     }
 
     public static Data load(Context ctx) {
@@ -86,7 +90,7 @@ public class Data {
         UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
         if (usm == null) return d;
 
-        ArrayList<Raw> raws = new ArrayList<>();
+        ArrayList<R> raws = new ArrayList<>();
         try {
             UsageEvents ue = usm.queryEvents(dayStart, now);
             UsageEvents.Event e = new UsageEvents.Event();
@@ -94,7 +98,7 @@ public class Data {
                 ue.getNextEvent(e);
                 int t = mapType(e.getEventType());
                 if (t == 0) continue;
-                Raw r = new Raw();
+                R r = new R();
                 r.ts = e.getTimeStamp();
                 r.type = t;
                 r.pkg = e.getPackageName();
@@ -102,18 +106,20 @@ public class Data {
             }
         } catch (Throwable ignored) {
         }
-        Collections.sort(raws, new Comparator<Raw>() {
-            public int compare(Raw a, Raw b) { return Long.compare(a.ts, b.ts); }
+        Collections.sort(raws, new Comparator<R>() {
+            public int compare(R a, R b) { return Long.compare(a.ts, b.ts); }
         });
 
-        final Map<String, Long> appMs = new LinkedHashMap<>();
-        String fgPkg = null;
-        long fgStart = 0;
+        // ---- 第一步：从事件流里切出连续使用段
+        String curPkg = null;
+        long curStart = 0;
+        int curOpens = 0;
         boolean screenOn = false;
         long screenStart = 0;
         final HashMap<Long, Long> closeDur = new HashMap<>();
+        final ArrayList<Painter.Session> tmp = new ArrayList<>();
 
-        for (Raw r : raws) {
+        for (R r : raws) {
             switch (r.type) {
                 case T_SCREEN_ON:
                     if (!screenOn) { screenOn = true; screenStart = r.ts; }
@@ -124,13 +130,10 @@ public class Data {
                         d.screenOnMs += Math.max(0, r.ts - screenStart);
                         screenOn = false;
                     }
-                    if (fgPkg != null) {
-                        long dur = Math.max(0, r.ts - fgStart);
-                        add(appMs, fgPkg, dur);
-                        d.fgMs += dur;
-                        markRange(d.minuteApp, fgStart, r.ts, dayStart);
-                        closeDur.put(r.ts, dur);
-                        fgPkg = null;
+                    if (curPkg != null) {
+                        closeDur.put(r.ts, Math.max(0, r.ts - curStart));
+                        tmp.add(seg(curPkg, curStart, r.ts, curOpens, false));
+                        curPkg = null;
                     }
                     break;
                 case T_UNLOCK:
@@ -138,26 +141,23 @@ public class Data {
                     break;
                 case T_APP_OPEN:
                     if (r.pkg == null) break;
-                    if (fgPkg != null && !fgPkg.equals(r.pkg)) {
-                        long dur = Math.max(0, r.ts - fgStart);
-                        add(appMs, fgPkg, dur);
-                        d.fgMs += dur;
-                        markRange(d.minuteApp, fgStart, r.ts, dayStart);
+                    if (curPkg != null && curPkg.equals(r.pkg)) {
+                        curOpens++;
+                        break;
                     }
-                    if (fgPkg == null || !fgPkg.equals(r.pkg)) {
-                        fgPkg = r.pkg;
-                        fgStart = r.ts;
-                        d.switches++;
+                    if (curPkg != null) {
+                        tmp.add(seg(curPkg, curStart, r.ts, curOpens, false));
                     }
+                    curPkg = r.pkg;
+                    curStart = r.ts;
+                    curOpens = 1;
+                    d.switches++;
                     break;
                 case T_APP_CLOSE:
-                    if (r.pkg != null && r.pkg.equals(fgPkg)) {
-                        long dur = Math.max(0, r.ts - fgStart);
-                        add(appMs, fgPkg, dur);
-                        d.fgMs += dur;
-                        markRange(d.minuteApp, fgStart, r.ts, dayStart);
-                        closeDur.put(r.ts, dur);
-                        fgPkg = null;
+                    if (r.pkg != null && r.pkg.equals(curPkg)) {
+                        closeDur.put(r.ts, Math.max(0, r.ts - curStart));
+                        tmp.add(seg(curPkg, curStart, r.ts, curOpens, false));
+                        curPkg = null;
                     }
                     break;
                 default:
@@ -168,65 +168,143 @@ public class Data {
             markRange(d.minuteOn, screenStart, now, dayStart);
             d.screenOnMs += Math.max(0, now - screenStart);
         }
-        if (fgPkg != null) {
-            long dur = Math.max(0, now - fgStart);
-            add(appMs, fgPkg, dur);
-            d.fgMs += dur;
-            markRange(d.minuteApp, fgStart, now, dayStart);
+        final boolean ongoing = curPkg != null;
+        if (curPkg != null) {
+            tmp.add(seg(curPkg, curStart, now, curOpens, true));
         }
 
-        // 展示用事件（倒序）
-        for (int i = raws.size() - 1; i >= 0; i--) {
-            Raw r = raws.get(i);
-            if (r.type == T_BOOT || r.type == T_SHUTDOWN) {
-                // 保留，放在时间线里
+        // ---- 第二步：同包且间隔 < 90 秒的相邻段合并（切换时系统常给一对 pause/resume）
+        for (Painter.Session s : tmp) {
+            int n = d.sessions.size();
+            if (n > 0) {
+                Painter.Session last = d.sessions.get(n - 1);
+                long gap = s.start - last.end;
+                if (eq(last.pkg, s.pkg) && gap >= 0 && gap < 90000L) {
+                    last.end = s.end;
+                    last.ongoing = s.ongoing;
+                    last.opens++;
+                    continue;
+                }
             }
-            Event ev = new Event();
+            d.sessions.add(s);
+        }
+
+        // ---- 第三步：应用汇总
+        final Map<String, AppUse> byPkg = new LinkedHashMap<>();
+        for (Painter.Session s : d.sessions) {
+            if (s.pkg == null) continue;
+            AppUse au = byPkg.get(s.pkg);
+            if (au == null) {
+                au = new AppUse();
+                au.pkg = s.pkg;
+                au.label = labelOf(pm, s.pkg);
+                au.cat = Cats.of(s.pkg, au.label);
+                au.minutes = new boolean[1440];
+                byPkg.put(s.pkg, au);
+                d.labels.put(s.pkg, au.label);
+                Bitmap bmp = iconOf(pm, s.pkg, ctx.getResources().getDisplayMetrics().density);
+                if (bmp != null) d.icons.put(s.pkg, bmp);
+            }
+            long dur = s.durMs();
+            au.ms += dur;
+            au.opens += s.opens;
+            d.fgMs += dur;
+            markRange(au.minutes, s.start, s.end, dayStart, now);
+            s.label = au.label;
+            s.cat = au.cat;
+            s.icon = d.icons.get(s.pkg);
+        }
+        d.apps.addAll(byPkg.values());
+        Collections.sort(d.apps, new Comparator<AppUse>() {
+            public int compare(AppUse a, AppUse b) { return Long.compare(b.ms, a.ms); }
+        });
+
+        // ---- 第四步：原始事件（倒序，供时间线切换）
+        for (int i = raws.size() - 1; i >= 0 && d.raw.size() < 300; i--) {
+            R r = raws.get(i);
+            Painter.Raw ev = new Painter.Raw();
             ev.type = r.type;
             ev.ts = r.ts;
-            ev.pkg = r.pkg;
-            if (r.type == T_APP_CLOSE) {
-                Long dd = closeDur.get(r.ts);
-                ev.durMs = dd == null ? 0 : dd;
-            }
-            d.events.add(ev);
-            if (d.events.size() >= 400) break;
-        }
-
-        // 应用汇总
-        List<Map.Entry<String, Long>> list = new ArrayList<>(appMs.entrySet());
-        Collections.sort(list, new Comparator<Map.Entry<String, Long>>() {
-            public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) {
-                return Long.compare(b.getValue(), a.getValue());
-            }
-        });
-        for (Map.Entry<String, Long> en : list) {
-            String pkg = en.getKey();
-            AppUse au = new AppUse();
-            au.pkg = pkg;
-            au.ms = en.getValue();
-            au.label = labelOf(pm, pkg);
-            d.apps.add(au);
-            d.labels.put(pkg, au.label);
-            Bitmap bmp = iconOf(pm, pkg, ctx.getResources().getDisplayMetrics().density);
-            if (bmp != null) d.icons.put(pkg, bmp);
-        }
-
-        // 给事件补 label
-        for (Event ev : d.events) {
-            if (ev.pkg != null) {
-                String l = d.labels.get(ev.pkg);
+            ev.durMs = r.type == T_APP_CLOSE ? (closeDur.containsKey(r.ts) ? closeDur.get(r.ts) : 0) : 0;
+            if (r.pkg != null) {
+                String l = d.labels.get(r.pkg);
                 if (l == null) {
-                    l = labelOf(pm, ev.pkg);
-                    d.labels.put(ev.pkg, l);
+                    l = labelOf(pm, r.pkg);
+                    d.labels.put(r.pkg, l);
                 }
                 ev.label = l;
             }
+            d.raw.add(ev);
         }
         return d;
     }
 
-    /** 挨个查过去 N 天，看系统还留了多少事件 —— 用来确认能回溯多远。 */
+    private static boolean eq(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
+    private static Painter.Session seg(String pkg, long start, long end, int opens, boolean ongoing) {
+        Painter.Session s = new Painter.Session();
+        s.pkg = pkg;
+        s.start = start;
+        s.end = end;
+        s.opens = opens;
+        s.ongoing = ongoing;
+        return s;
+    }
+
+    /** 折成画图要用的 VM */
+    public Painter.VM toVM(int tab, int mode) {
+        Painter.VM v = new Painter.VM();
+        v.screenOnMs = screenOnMs;
+        v.fgMs = fgMs;
+        v.unlocks = unlocks;
+        v.switches = switches;
+        v.minuteOn = minuteOn;
+        v.tab = tab;
+        v.mode = mode;
+        v.sessions.addAll(sessions);
+        v.raw.addAll(raw);
+
+        long total = 0;
+        for (AppUse au : apps) total += au.ms;
+        for (AppUse au : apps) {
+            Painter.App a = new Painter.App();
+            a.pkg = au.pkg;
+            a.label = au.label;
+            a.cat = au.cat;
+            a.ms = au.ms;
+            a.opens = au.opens;
+            a.minutes = au.minutes;
+            a.icon = icons.get(au.pkg);
+            a.share = total > 0 ? (float) au.ms / total : 0;
+            v.apps.add(a);
+        }
+
+        // 分类汇总
+        LinkedHashMap<String, Long> catMs = new LinkedHashMap<>();
+        for (AppUse au : apps) {
+            Long old = catMs.get(au.cat);
+            catMs.put(au.cat, (old == null ? 0 : old) + au.ms);
+        }
+        List<Map.Entry<String, Long>> cls = new ArrayList<>(catMs.entrySet());
+        Collections.sort(cls, new Comparator<Map.Entry<String, Long>>() {
+            public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) {
+                return Long.compare(b.getValue(), a.getValue());
+            }
+        });
+        for (Map.Entry<String, Long> e : cls) {
+            if (e.getValue() <= 0) continue;
+            Painter.CatTotal ct = new Painter.CatTotal();
+            ct.name = e.getKey();
+            ct.ms = e.getValue();
+            ct.color = Cats.color(e.getKey());
+            v.cats.add(ct);
+        }
+        return v;
+    }
+
+    // ------------------------------------------------------------ 系统诊断 / 旧接口
     public static java.util.ArrayList<DayStat> probe(Context ctx, int daysBack) {
         java.util.ArrayList<DayStat> out = new java.util.ArrayList<>();
         UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
@@ -291,7 +369,6 @@ public class Data {
         long d30 = 30L * 86400000L;
         java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA);
 
-        // A. 过去 30 天的事件
         int cnt = 0;
         long min = Long.MAX_VALUE, max = 0;
         try {
@@ -310,7 +387,6 @@ public class Data {
         out.add("A 近30天事件 " + cnt);
         if (cnt > 0) out.add("  最早 " + fmt.format(new java.util.Date(min)) + " 最晚 " + fmt.format(new java.util.Date(max)));
 
-        // B. 未来 30 天（时钟跳变的话这里会有东西）
         int fc = 0;
         long fmin = Long.MAX_VALUE;
         try {
@@ -326,7 +402,6 @@ public class Data {
         }
         out.add("B 未来30天事件 " + fc + (fc > 0 ? " 从 " + fmt.format(new java.util.Date(fmin)) : ""));
 
-        // C. 每日聚合桶
         try {
             java.util.List<android.app.usage.UsageStats> l = usm.queryUsageStats(
                     UsageStatsManager.INTERVAL_DAILY, now - d30, now);
@@ -337,7 +412,6 @@ public class Data {
         } catch (Throwable t) {
             out.add("C 出错 " + t);
         }
-        // D. 月聚合桶
         try {
             java.util.List<android.app.usage.UsageStats> l = usm.queryUsageStats(
                     UsageStatsManager.INTERVAL_MONTHLY, now - 365L * 86400000L, now);
@@ -363,13 +437,13 @@ public class Data {
         }
     }
 
-    private static void add(Map<String, Long> m, String k, long v) {
-        Long old = m.get(k);
-        m.put(k, (old == null ? 0 : old) + v);
+    private static void markRange(boolean[] arr, long from, long to, long dayStart) {
+        markRange(arr, from, to, dayStart, Long.MAX_VALUE);
     }
 
-    private static void markRange(boolean[] arr, long from, long to, long dayStart) {
+    private static void markRange(boolean[] arr, long from, long to, long dayStart, long now) {
         if (to <= from) return;
+        if (to > now) to = now;
         int m0 = (int) ((from - dayStart) / 60000L);
         int m1 = (int) ((to - dayStart) / 60000L);
         if (m1 < 0 || m0 > 1439) return;

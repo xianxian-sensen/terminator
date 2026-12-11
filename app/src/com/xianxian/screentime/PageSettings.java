@@ -1,0 +1,94 @@
+package com.xianxian.screentime;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+
+/** 设置页：上限、提醒、数据。 */
+public class PageSettings {
+
+    public static float draw(Canvas c, float w, int limitMin, boolean remind,
+                             int stored, long firstTs) {
+        float y = Painter.dp(24);
+
+        Painter.text(c, "每日上限", Painter.dp(20), y + Painter.dp(4), 15, Painter.FG, Painter.CJKB);
+        Painter.text(c, "超过之后只提醒，不会拦你", Painter.dp(20), y + Painter.dp(24), 11,
+                Painter.FAINT, Painter.CJK);
+
+        // 药丸按钮组
+        int[] opts = {180, 240, 300, 360, 480, 0};
+        String[] names = {"3h", "4h", "5h", "6h", "8h", "不限"};
+        float gap = Painter.dp(6);
+        float bw = (w - Painter.dp(40) - gap * (opts.length - 1)) / opts.length;
+        float by = y + Painter.dp(38);
+        float bh = Painter.dp(34);
+        for (int i = 0; i < opts.length; i++) {
+            boolean on = limitMin == opts[i];
+            float bx = Painter.dp(20) + i * (bw + gap);
+            Painter.round(c, bx, by, bx + bw, by + bh, 8f, on ? Painter.ACC : Painter.S1);
+            Painter.textC(c, names[i], bx + bw / 2f, by + bh / 2f + Painter.dp(4), 12,
+                    on ? 0xFFFFFFFF : Painter.MUTED, on ? Painter.CJKB : Painter.CJK);
+            Painter.hit(by, by + bh, "limit:" + opts[i]);
+        }
+        y = by + bh + Painter.dp(22);
+
+        // 提醒开关
+        Painter.hr(c, w, y);
+        y += Painter.dp(20);
+        Painter.text(c, "超过上限时提醒", Painter.dp(20), y, 14, Painter.FG, Painter.CJK);
+        Painter.text(c, "每天只提一次，用系统通知", Painter.dp(20), y + Painter.dp(18), 11,
+                Painter.FAINT, Painter.CJK);
+        toggle(c, w - Painter.dp(20) - Painter.dp(42), y - Painter.dp(14), remind);
+        Painter.hit(y - Painter.dp(20), y + Painter.dp(26), "remind");
+        y += Painter.dp(46);
+
+        Painter.hr(c, w, y);
+        y += Painter.dp(26);
+
+        // 数据
+        Painter.text(c, "数据", Painter.dp(20), y, 15, Painter.FG, Painter.CJKB);
+        String s1 = stored + " 条事件";
+        if (firstTs > 0) {
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy年M月d日", java.util.Locale.CHINA);
+            s1 += " · 最早 " + f.format(new java.util.Date(firstTs));
+        }
+        Painter.text(c, s1, Painter.dp(20), y + Painter.dp(22), 11, Painter.MUTED, Painter.CJK);
+        Painter.text(c, "一行事件一条 CSV，导出到 App 的外部目录", Painter.dp(20), y + Painter.dp(40), 11,
+                Painter.FAINT, Painter.CJK);
+
+        float objY = y + Painter.dp(58);
+        float obw = Painter.dp(110), obh = Painter.dp(36);
+        Painter.round(c, Painter.dp(20), objY, Painter.dp(20) + obw, objY + obh, 8f, Painter.S1);
+        Painter.textC(c, "导出 CSV", Painter.dp(20) + obw / 2f, objY + obh / 2f + Painter.dp(4), 12,
+                Painter.FG, Painter.CJK);
+        Painter.hit(objY, objY + obh, "export");
+        y = objY + obh + Painter.dp(34);
+
+        Painter.hr(c, w, y);
+        y += Painter.dp(26);
+
+        // 关于
+        Painter.text(c, "关于", Painter.dp(20), y, 15, Painter.FG, Painter.CJKB);
+        Painter.text(c, "Terminator 1.0", Painter.dp(20), y + Painter.dp(22), 11, Painter.MUTED, Painter.CJK);
+        String[] lines = {
+                "数据全部存在这台手机上，不联网、不上传。",
+                "读取的是系统使用记录，系统清掉的话只能靠本地存档。",
+                "包名故意没改，升级不会丢数据。",
+        };
+        float ly = y + Painter.dp(44);
+        for (String s : lines) {
+            Painter.text(c, s, Painter.dp(20), ly, 11, Painter.FAINT, Painter.CJK);
+            ly += Painter.dp(19);
+        }
+        return ly + Painter.dp(30);
+    }
+
+    static void toggle(Canvas c, float x, float y, boolean on) {
+        float tw = Painter.dp(42), th = Painter.dp(24);
+        Painter.round(c, x, y, x + tw, y + th, th / 2f / Painter.DEN, on ? Painter.ACC : Painter.S2);
+        Painter.P.reset();
+        Painter.P.setColor(0xFFFFFFFF);
+        c.drawCircle(x + (on ? tw - th / 2f : th / 2f), y + th / 2f, th * 0.36f, Painter.P);
+    }
+}

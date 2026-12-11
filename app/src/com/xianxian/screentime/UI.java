@@ -4,19 +4,21 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.provider.Settings;
+import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.provider.Settings;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Scroller;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 整屏只有这一个 View：顶栏固定，下面的内容自己滚。
- * 不套 ScrollView——少一层测量，出问题也好查。
+ * 整屏只有这一个 View：顶栏固定，内容自己滚。
+ * 页面绘制在 Page* 里，这里只负责路由、滚动和点击。
  */
 public class UI {
 
@@ -37,15 +39,20 @@ public class UI {
         final MainActivity act;
         Data data;
         Painter.VM vm;
-        java.util.ArrayList<Painter.Day> days = new java.util.ArrayList<>();
-        java.util.ArrayList<String> diag = new java.util.ArrayList<>();
+        final List<Painter.Day> days = new ArrayList<>();
         int tab = 0;
-        int filter = 0;
+        int mode = 0;
+        String expanded = null;
+        boolean settings = false;
+        int limitMin;
+        boolean remind;
+        int stored;
+        long firstTs;
         boolean granted;
 
         float scrollY = 0;
         float maxScroll = 0;
-        float headerH;
+        float contentH = 0;
         int bodyTop, bodyBottom;
 
         float downY, lastY;
@@ -77,20 +84,30 @@ public class UI {
             reload();
         }
 
+        // ---------------------------------------------------------- 数据
         void setTab(int t) {
-            if (tab == t) return;
+            if (!settings && tab == t) return;
+            settings = false;
             tab = t;
             scrollY = 0;
             rebuild();
         }
 
-        void toggleFilter() {
-            filter = filter == 0 ? 1 : 0;
-            rebuild();
+        void openSettings() {
+            settings = !settings;
+            scrollY = 0;
+            invalidate();
         }
 
         void reload() {
             granted = MainActivity.hasUsageAccess(act);
+            limitMin = Prefs.limitMin(act);
+            remind = Prefs.remind(act);
+            try {
+                stored = Store.count(act);
+                firstTs = Store.firstTs(act);
+            } catch (Throwable ignored) {
+            }
             try {
                 data = granted ? Data.load(act) : null;
             } catch (Throwable t) {
@@ -100,94 +117,127 @@ public class UI {
         }
 
         void rebuild() {
-            if (!granted || data == null) {
-                vm = null;
-            } else if (tab == 2) {
-                vm = null;
-                days.clear();
-                diag.clear();
+            days.clear();
+            if (granted) {
                 try {
-                    long first = Store.firstTs(act);
-                    int cnt = Store.count(act);
-                    java.text.SimpleDateFormat f =
-                            new java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.CHINA);
-                    diag.add("本地存了 " + cnt + " 条" + (first > 0
-                            ? "，最早 " + f.format(new java.util.Date(first)) : "（还没开始存）"));
-                    diag.add("打开 App 会补一次，每天 3:30 再补一次");
-                    java.text.SimpleDateFormat fmt =
-                            new java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA);
-                    String[] wd = {"日", "一", "二", "三", "四", "五", "六"};
-                    java.util.Calendar cal = java.util.Calendar.getInstance();
-                    cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
-                    cal.set(java.util.Calendar.MINUTE, 0);
-                    cal.set(java.util.Calendar.SECOND, 0);
-                    cal.set(java.util.Calendar.MILLISECOND, 0);
-                    long todayStart = cal.getTimeInMillis();
-                    for (int i = 0; i < 30; i++) {
-                        long start = todayStart - i * 86400000L;
-                        long end = start + 86400000L;
-                        long[] st = Store.dayStats(act, start, end);
-                        Painter.Day pd = new Painter.Day();
-                        pd.date = fmt.format(new java.util.Date(start));
-                        java.util.Calendar cc = java.util.Calendar.getInstance();
-                        cc.setTimeInMillis(start);
-                        pd.weekday = "周" + wd[cc.get(java.util.Calendar.DAY_OF_WEEK) - 1];
-                        pd.events = (int) st[0];
-                        pd.screenOnMs = st[1];
-                        days.add(pd);
-                    }
+                    days.addAll(History.load(act, 91));
                 } catch (Throwable ignored) {
                 }
+                // 今天用内存里的实时值覆盖（DB 可能还没抄完）
+                if (!days.isEmpty() && data != null) {
+                    Painter.Day td = days.get(days.size() - 1);
+                    if (data.screenOnMs > td.screenOnMs) td.screenOnMs = data.screenOnMs;
+                    if (data.unlocks > td.unlocks) td.unlocks = data.unlocks;
+                    if (data.screenOnMs > 0) td.hasData = true;
+                }
+            }
+            if (data != null) {
+                vm = data.toVM(tab, mode);
+                vm.limitMin = limitMin;
+                vm.expandedPkg = expanded;
+                vm.days.addAll(days);
             } else {
-                Painter.VM v = new Painter.VM();
-                v.screenOnMs = data.screenOnMs;
-                v.fgMs = data.fgMs;
-                v.unlocks = data.unlocks;
-                v.switches = data.switches;
-                v.minuteOn = data.minuteOn;
-                v.minuteApp = data.minuteApp;
-                v.filter = filter;
-                v.tab = tab;
-                for (int i = 0; i < data.events.size(); i++) {
-                    Data.Event e = data.events.get(i);
-                    if (filter == 1 && e.type != Data.T_APP_OPEN && e.type != Data.T_APP_CLOSE) continue;
-                    Painter.Ev ev = new Painter.Ev();
-                    ev.type = e.type;
-                    ev.ts = e.ts;
-                    ev.label = e.label;
-                    ev.durMs = e.durMs;
-                    v.events.add(ev);
-                    if (v.events.size() >= 200) break;
-                }
-                for (Data.AppUse a : data.apps) {
-                    Painter.App pa = new Painter.App();
-                    pa.label = a.label;
-                    pa.ms = a.ms;
-                    pa.icon = data.icons.get(a.pkg);
-                    v.apps.add(pa);
-                }
-                vm = v;
+                vm = null;
             }
             requestLayout();
             invalidate();
         }
 
-        void contentHeight() {
-            if (tab == 2) {
-                float hgt = dp(59 + diag.size() * 20 + 5 + days.size() * 52 + 40);
-                maxScroll = Math.max(0, hgt - (bodyBottom - bodyTop));
-                return;
+        // ---------------------------------------------------------- 绘制
+        @Override protected void onDraw(Canvas c) {
+            int w = getWidth(), hh = getHeight();
+            int pt = getPaddingTop();
+            int pb = getPaddingBottom();
+            bodyTop = (int) (pt + dp(Painter.HEADER_H));
+            bodyBottom = hh - pb;
+            if (bodyBottom < bodyTop) bodyBottom = bodyTop;
+
+            Paint P = new Paint();
+            P.setColor(Painter.BG);
+            c.drawRect(0f, 0f, w, hh, P);
+
+            c.save();
+            c.clipRect(0f, bodyTop, w, bodyBottom);
+            c.translate(0f, bodyTop - scrollY);
+            Painter.hitReset();
+            try {
+                contentH = drawPage(c, w);
+            } catch (Throwable t) {
+                contentH = dp(600);
+                drawError(c, w, t);
             }
-            if (vm == null) {
-                maxScroll = Math.max(0, dp(560) - (bodyBottom - bodyTop));
-                return;
+            c.restore();
+
+            maxScroll = Math.max(0, contentH - (bodyBottom - bodyTop));
+            if (scrollY > maxScroll) scrollY = maxScroll;
+            if (scrollY < 0) scrollY = 0;
+
+            // 顶栏压在上面
+            P.setColor(Painter.BG);
+            c.drawRect(0f, 0f, w, bodyTop, P);
+            c.save();
+            c.translate(0f, pt);
+            try {
+                Painter.header(c, w, settings ? Painter.TAB_SETTINGS : tab);
+            } catch (Throwable t) {
+                drawError(c, w, t);
             }
-            float hgt = (tab == 0)
-                    ? dp(186 + vm.events.size() * 44 + 60)
-                    : dp(148 + vm.apps.size() * 52 + 60);
-            maxScroll = Math.max(0, hgt - (bodyBottom - bodyTop));
+            c.restore();
         }
 
+        float drawPage(Canvas c, float w) {
+            if (settings) {
+                return PageSettings.draw(c, w, limitMin, remind, stored, firstTs);
+            }
+            if (!granted || vm == null) {
+                return drawPermission(c, w);
+            }
+            switch (tab) {
+                case Painter.TAB_APPS: return PageApps.draw(c, w, vm);
+                case Painter.TAB_TREND: return PageTrend.draw(c, w, vm);
+                case Painter.TAB_RETRO: return PageRetro.draw(c, w, vm, stored, firstTs);
+                default: return PageTimeline.draw(c, w, vm);
+            }
+        }
+
+        float drawPermission(Canvas c, float w) {
+            float y = dp(36);
+            Painter.text(c, "需要一项系统权限", dp(20), y, 12, Painter.MUTED, Painter.CJK);
+            Painter.text(c, "使用情况访问", dp(20), y + dp(34), 24, Painter.FG, Painter.CJKB);
+            String[] lines = {
+                    "屏幕时间不读你的内容，只读系统里记的事件：",
+                    "亮屏、息屏、解锁、哪个应用在前台。",
+                    "",
+                    "打开「使用情况访问」，在列表里找到",
+                    "「Terminator」，允许即可。",
+            };
+            float ly = y + dp(70);
+            for (String s : lines) {
+                if (s.length() > 0) Painter.text(c, s, dp(20), ly, 13, Painter.MUTED, Painter.CJK);
+                ly += dp(22);
+            }
+            float by = ly + dp(20);
+            float bw = dp(112), bh = dp(40);
+            Painter.round(c, dp(20), by, dp(20) + bw, by + bh, 8f, Painter.ACC);
+            Painter.textC(c, "去开启", dp(20) + bw / 2f, by + bh / 2f + dp(5), 14, 0xFFFFFFFF, Painter.CJKB);
+            Painter.hit(dp(16), by - dp(6), dp(20) + bw + dp(12), by + bh + dp(6), "grant");
+            Painter.text(c, "回来之后会自动刷新", dp(20), by + bh + dp(26), 12, Painter.FAINT, Painter.CJK);
+            return by + bh + dp(60);
+        }
+
+        void drawError(Canvas c, float w, Throwable t) {
+            Paint P = new Paint();
+            P.setColor(Painter.RED);
+            P.setTextSize(dp(11));
+            P.setTypeface(Painter.CJK);
+            c.drawText("绘制出错：" + t, dp(12), dp(40), P);
+            StackTraceElement[] st = t.getStackTrace();
+            for (int i = 0; i < Math.min(6, st.length); i++) {
+                c.drawText(st[i].toString(), dp(12), dp(56 + i * 16), P);
+            }
+        }
+
+        // ---------------------------------------------------------- 交互
         void onShow() {
             h.removeCallbacks(tick);
             h.postDelayed(tick, 60000L);
@@ -197,7 +247,17 @@ public class UI {
             h.removeCallbacks(tick);
         }
 
-        void openSettings() {
+        boolean back() {
+            if (settings) {
+                settings = false;
+                scrollY = 0;
+                invalidate();
+                return true;
+            }
+            return false;
+        }
+
+        void openUsageSettings() {
             try {
                 act.startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
             } catch (Throwable t) {
@@ -208,61 +268,60 @@ public class UI {
             }
         }
 
-        @Override protected void onDraw(Canvas c) {
-            int w = getWidth(), hh = getHeight();
-            headerH = dp(96);
-            int pt = getPaddingTop();
-            int pb = getPaddingBottom();
-            bodyTop = (int) (pt + headerH);
-            bodyBottom = hh - pb;
-            contentHeight();
-            if (scrollY > maxScroll) scrollY = maxScroll;
-            if (scrollY < 0) scrollY = 0;
-
-            Paint P = new Paint();
-            P.setColor(Painter.BG);
-            c.drawRect(0f, 0f, w, hh, P);
-
-            // 内容区
-            c.save();
-            c.clipRect(0f, bodyTop, w, bodyBottom);
-            c.translate(0f, bodyTop - scrollY);
-            try {
-                if (tab == 2) Painter.probe(c, w, days, diag);
-                else if (vm == null) Painter.permission(c, w);
-                else if (tab == 0) Painter.timeline(c, w, vm);
-                else Painter.apps(c, w, vm);
-            } catch (Throwable t) {
-                drawError(c, w, t);
-            }
-            c.restore();
-
-            // 顶栏盖在内容上
-            P.setColor(Painter.BG);
-            c.drawRect(0f, 0f, w, bodyTop, P);
-            c.save();
-            c.translate(0f, pt);
-            try {
-                Painter.header(c, w, tab, filter);
-            } catch (Throwable t) {
-                drawError(c, w, t);
-            }
-            c.restore();
+        void toast(final String s) {
+            h.post(new Runnable() {
+                public void run() {
+                    Toast.makeText(act, s, Toast.LENGTH_SHORT).show();
+                }
+            });
         }
 
-        void drawError(Canvas c, float w, Throwable t) {
-            Paint P = new Paint();
-            P.setColor(0xFFEB5757);
-            P.setTextSize(dp(11));
-            P.setTypeface(Painter.CJK);
-            c.drawText("绘制出错：" + t, dp(12), dp(40), P);
-            StackTraceElement[] st = t.getStackTrace();
-            for (int i = 0; i < Math.min(6, st.length); i++) {
-                c.drawText(st[i].toString(), dp(12), dp(56 + i * 16), P);
-            }
+        void exportCsv() {
+            toast("正在导出…");
+            new Thread(new Runnable() {
+                public void run() {
+                    final String r = Store.exportCsv(act);
+                    toast(r == null ? "导出失败" : "已导出到 " + r);
+                }
+            }).start();
         }
 
-        // ------------------------------------------------------------ 触摸
+        void onHit(String key) {
+            if (key.startsWith("limit:")) {
+                limitMin = Integer.parseInt(key.substring(6));
+                Prefs.setLimitMin(act, limitMin);
+                if (vm != null) vm.limitMin = limitMin;
+                invalidate();
+                return;
+            }
+            if (key.equals("remind")) {
+                remind = !remind;
+                Prefs.setRemind(act, remind);
+                invalidate();
+                return;
+            }
+            if (key.equals("export")) {
+                exportCsv();
+                return;
+            }
+            if (key.equals("grant")) {
+                openUsageSettings();
+                return;
+            }
+            if (key.startsWith("seg:")) {
+                int m = Integer.parseInt(key.substring(4));
+                if (mode != m) {
+                    mode = m;
+                    scrollY = 0;
+                    rebuild();
+                }
+                return;
+            }
+            // 应用行：展开 / 收起
+            expanded = key.equals(expanded) ? null : key;
+            rebuild();
+        }
+
         @Override public boolean onTouchEvent(MotionEvent e) {
             int w = getWidth();
             float x = e.getX(), y = e.getY();
@@ -289,7 +348,6 @@ public class UI {
                     if (!dragging) {
                         tap(x, y, w);
                     } else if (e.getAction() == MotionEvent.ACTION_UP) {
-                        // 惯性
                         float v = -(lastY - downY) * 8f;
                         scroller.fling(0, (int) scrollY, 0, (int) v, 0, 0, 0, (int) maxScroll);
                         invalidate();
@@ -304,29 +362,39 @@ public class UI {
         void tap(float x, float y, int w) {
             int pt = getPaddingTop();
             float hy = y - pt;
-            if (hy >= 0 && hy < dp(44) && x > w - dp(44)) {
-                toggleFilter();
+
+            // 齿轮
+            RectF gear = Painter.gearHit(w);
+            if (gear.contains(x, hy)) {
+                openSettings();
                 return;
             }
+            // tabs
             if (hy > dp(44) && hy < dp(84)) {
+                if (settings) {
+                    settings = false;
+                    scrollY = 0;
+                    invalidate();
+                    return;
+                }
                 float tx = dp(20);
-                String[] labels = {"时间线", "应用", "回溯"};
-                for (int i = 0; i < labels.length; i++) {
-                    String label = labels[i];
+                for (int i = 0; i < Painter.TAB_NAMES.length; i++) {
+                    String label = Painter.TAB_NAMES[i];
                     float tw = Painter.width(label, 14, i == tab ? Painter.CJKB : Painter.CJK);
-                    if (x > tx - dp(12) && x < tx + tw + dp(12)) {
+                    if (x > tx - dp(10) && x < tx + tw + dp(10)) {
                         setTab(i);
                         return;
                     }
-                    tx += tw + dp(24);
+                    tx += tw + dp(22);
                 }
                 return;
             }
-            if (vm == null && tab != 2) {
-                // 权限页按钮
-                float by = y - bodyTop + scrollY;
-                if (by > dp(356) && by < dp(408)) openSettings();
-            }
+            // 内容
+            if (hy <= bodyTop - pt) return;
+            float cx = x;
+            float cy = y - bodyTop + scrollY;
+            String key = Painter.hitAt(cx, cy);
+            if (key != null) onHit(key);
         }
 
         @Override public void computeScroll() {

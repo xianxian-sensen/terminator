@@ -5,6 +5,12 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import com.xianxian.screentime.Cats;
+import com.xianxian.screentime.PageApps;
+import com.xianxian.screentime.PageRetro;
+import com.xianxian.screentime.PageSettings;
+import com.xianxian.screentime.PageTimeline;
+import com.xianxian.screentime.PageTrend;
 import com.xianxian.screentime.Painter;
 
 import javax.imageio.ImageIO;
@@ -13,13 +19,14 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
 
-/** 用与手机完全相同的 Painter 代码，在桌面渲染出预览图。 */
+/** 用与手机完全相同的 Painter/Page 代码，在桌面渲染出预览图。 */
 public class Preview {
 
     static final float DEN = 3f;
-    static final int W = 390, H = 844, HEADER = 96;
+    static final int W = 390, H = 844, HEADER = 100;
 
     public static void main(String[] args) throws Exception {
         System.setProperty("java.awt.headless", "true");
@@ -28,113 +35,166 @@ public class Preview {
         Painter.CJK = Typeface.DEFAULT;
         Painter.CJKB = Typeface.DEFAULT_BOLD;
 
-        Bitmap a = render(Painter.TAB_TIMELINE);
-        Bitmap b = render(Painter.TAB_APPS);
+        if (args.length >= 2) {
+            BufferedImage one = render(args[0]);
+            ImageIO.write(one, "png", new File(args[1]));
+            System.out.println("wrote " + args[1] + " " + one.getWidth() + "x" + one.getHeight());
+            return;
+        }
+        String out = args.length > 0 ? args[0] : "/tmp/preview.png";
 
-        BufferedImage out = new BufferedImage(a.getWidth() * 2 + 132, a.getHeight(), BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = out.createGraphics();
-        g.setColor(new Color(0, 0, 0));
-        g.fillRect(0, 0, out.getWidth(), out.getHeight());
-        g.drawImage(a.img, 0, 0, null);
-        g.drawImage(b.img, a.getWidth() + 132, 0, null);
+        BufferedImage a = render("timeline");
+        BufferedImage b = render("apps");
+        BufferedImage c = render("trend");
+        BufferedImage d = render("retro");
+        BufferedImage e = render("settings");
+
+        int gap = 60;
+        BufferedImage all = new BufferedImage(
+                a.getWidth() * 5 + gap * 4, a.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = all.createGraphics();
+        g.setColor(new Color(0x14, 0x15, 0x16));
+        g.fillRect(0, 0, all.getWidth(), all.getHeight());
+        BufferedImage[] arr = {a, b, c, d, e};
+        for (int i = 0; i < arr.length; i++) {
+            g.drawImage(arr[i], i * (a.getWidth() + gap), 0, null);
+        }
         g.dispose();
-        ImageIO.write(out, "png", new File("/tmp/preview.png"));
-        System.out.println("wrote /tmp/preview.png " + out.getWidth() + "x" + out.getHeight());
+        ImageIO.write(all, "png", new File(out));
+        System.out.println("wrote " + out + " " + all.getWidth() + "x" + all.getHeight());
     }
 
-    static Bitmap render(int tab) {
+    static BufferedImage render(String page) throws Exception {
         int pw = (int) (W * DEN), ph = (int) (H * DEN), hh = (int) (HEADER * DEN);
+        BufferedImage out = new BufferedImage(pw, ph, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        g.setColor(new Color(0x08, 0x09, 0x0A));
+        g.fillRect(0, 0, pw, ph);
+        g.dispose();
 
         Bitmap head = Bitmap.createBitmap(pw, hh, Bitmap.Config.ARGB_8888);
         Canvas hc = new Canvas(head);
-        hc.g.setColor(new Color(0x08090A));
+        hc.g.setColor(new java.awt.Color(0x08090A));
         hc.g.fillRect(0, 0, pw, hh);
-        Painter.header(hc, pw, tab, 0);
+        int tab = "timeline".equals(page) ? Painter.TAB_TIMELINE
+                : "apps".equals(page) ? Painter.TAB_APPS
+                : "trend".equals(page) ? Painter.TAB_TREND
+                : "retro".equals(page) ? Painter.TAB_RETRO
+                : Painter.TAB_SETTINGS;
+        Painter.header(hc, pw, tab);
 
         Bitmap body = Bitmap.createBitmap(pw, ph - hh, Bitmap.Config.ARGB_8888);
         Canvas bc = new Canvas(body);
-        bc.g.setColor(new Color(0x08090A));
+        bc.g.setColor(new java.awt.Color(0x08090A));
         bc.g.fillRect(0, 0, pw, ph - hh);
-        Painter.VM vm = vm();
-        vm.tab = tab;
-        if (tab == Painter.TAB_TIMELINE) Painter.timeline(bc, pw, vm);
-        else Painter.apps(bc, pw, vm);
 
-        Bitmap full = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
-        Graphics2D fg = full.img.createGraphics();
-        fg.setColor(new Color(0x08090A));
-        fg.fillRect(0, 0, pw, ph);
-        fg.drawImage(head.img, 0, 0, null);
-        fg.drawImage(body.img, 0, hh, null);
-        fg.dispose();
-        return full;
+        Painter.hitReset();
+        if ("timeline".equals(page)) PageTimeline.draw(bc, pw, vm());
+        else if ("apps".equals(page)) PageApps.draw(bc, pw, vm());
+        else if ("trend".equals(page)) PageTrend.draw(bc, pw, vm());
+        else if ("retro".equals(page)) PageRetro.draw(bc, pw, vm(), 18432, ts(0));
+        else PageSettings.draw(bc, pw, 300, true, 18432, ts(0));
+
+        g = out.createGraphics();
+        g.drawImage(head.img, 0, 0, null);
+        g.drawImage(body.img, 0, hh, null);
+        g.dispose();
+        return out;
+    }
+
+    static long ts(int hour) {
+        Calendar c = Calendar.getInstance();
+        c.set(Calendar.HOUR_OF_DAY, hour);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
     }
 
     static Painter.VM vm() {
         Painter.VM v = new Painter.VM();
-        v.screenOnMs = (5 * 60 + 12) * 60000L;
-        v.fgMs = (long) (v.screenOnMs * 0.94);
+        v.limitMin = 300;
         v.unlocks = 87;
         v.switches = 312;
 
-        // 24 小时：亮屏段与前台段（示意）
-        int[][] on = {{7, 9}, {10, 11}, {13, 17}, {18, 20}, {20, 22}};
-        int[][] app = {{7, 8}, {10, 11}, {14, 17}, {20, 22}};
-        for (int[] r : on) for (int m = r[0] * 60; m < r[1] * 60 && m < 1440; m++) v.minuteOn[m] = true;
-        for (int[] r : app) for (int m = r[0] * 60; m < r[1] * 60 && m < 1440; m++) v.minuteApp[m] = true;
+        // 亮屏分钟
+        int[][] onRanges = {{8, 9}, {12, 13}, {18, 20}, {20, 22}, {22, 23}};
+        for (int[] r : onRanges) {
+            for (int m = r[0] * 60; m < r[1] * 60 && m < 1440; m++) v.minuteOn[m] = true;
+        }
+        v.screenOnMs = 5 * 3600000L + 12 * 60000L;
+        v.fgMs = 4 * 3600000L + 52 * 60000L;
 
-        java.util.Calendar cal = java.util.Calendar.getInstance();
-        cal.set(java.util.Calendar.HOUR_OF_DAY, 21);
-        cal.set(java.util.Calendar.MINUTE, 56);
-        cal.set(java.util.Calendar.SECOND, 0);
-        long t = cal.getTimeInMillis();
-        add(v, Painter.T_SCREEN_OFF, t, "", 2 * 60000L);
-        add(v, Painter.T_APP_CLOSE, t - 15 * 60000L, "小红书", 15 * 60000L);
-        add(v, Painter.T_APP_OPEN, t - 30 * 60000L, "小红书", 0);
-        add(v, Painter.T_APP_CLOSE, t - 34 * 60000L, "微信", 4 * 60000L);
-        add(v, Painter.T_APP_OPEN, t - 38 * 60000L, "微信", 0);
-        add(v, Painter.T_UNLOCK, t - 39 * 60000L, "", 0);
-        add(v, Painter.T_SCREEN_OFF, t - 58 * 60000L, "", 19 * 60000L);
-        add(v, Painter.T_APP_CLOSE, t - 75 * 60000L, "哔哩哔哩", 17 * 60000L);
-        add(v, Painter.T_APP_OPEN, t - 92 * 60000L, "哔哩哔哩", 0);
-        add(v, Painter.T_UNLOCK, t - 94 * 60000L, "", 0);
-        add(v, Painter.T_SCREEN_OFF, t - 97 * 60000L, "", 3 * 60000L);
-        add(v, Painter.T_APP_CLOSE, t - 101 * 60000L, "设置", 4 * 60000L);
-        add(v, Painter.T_APP_OPEN, t - 105 * 60000L, "设置", 0);
+        // 会话
+        String[][] apps = {
+                {"小红书", "社交", "102"}, {"微信", "社交", "58"}, {"哔哩哔哩", "视频", "41"},
+                {"抖音", "视频", "36"}, {"浏览器", "工具", "24"}, {"设置", "工具", "12"},
+                {"备忘录", "工具", "9"}, {"相册", "影像", "7"},
+        };
+        // 用真实时间构造一段段
+        long[] starts = {ts(20) + 11 * 60000L, ts(20) + 15 * 60000L, ts(20) + 41 * 60000L,
+                ts(21) + 4 * 60000L, ts(21) + 26 * 60000L, ts(21) + 41 * 60000L,
+                ts(22) + 0 * 60000L, ts(22) + 30 * 60000L};
+        int[] durMin = {36, 26, 17, 5, 15, 4, 9, 12};
+        for (int i = 0; i < 8; i++) {
+            Painter.Session s = new Painter.Session();
+            s.start = starts[i];
+            s.end = starts[i] + durMin[i] * 60000L;
+            s.pkg = apps[i][0];
+            s.label = apps[i][0];
+            s.cat = apps[i][1];
+            s.opens = i % 3 == 0 ? 2 : 1;
+            s.ongoing = i == 7;
+            v.sessions.add(s);
+        }
 
-        String[][] apps = {{"小红书", "102"}, {"微信", "58"}, {"哔哩哔哩", "41"}, {"抖音", "36"},
-                {"浏览器", "24"}, {"设置", "12"}, {"备忘录", "9"}, {"相册", "7"}};
+        // 应用
         for (String[] a : apps) {
             Painter.App p = new Painter.App();
+            p.pkg = a[0];
             p.label = a[0];
-            p.ms = Long.parseLong(a[1]) * 60000L;
-            p.icon = tile(a[0], (int) (26 * DEN));
+            p.cat = a[1];
+            p.ms = Long.parseLong(a[2]) * 60000L;
+            p.opens = 2 + a[0].length();
+            p.share = p.ms / 292.0f;
+            p.minutes = new boolean[1440];
+            int base = (a[0].hashCode() & 0x7fffffff) % 900 + 300;
+            for (int m = base; m < base + 20 && m < 1440; m++) p.minutes[m] = true;
             v.apps.add(p);
         }
+        // 分类
+        String[] cats = {Cats.SOCIAL, Cats.VIDEO, Cats.TOOL, Cats.PHOTO};
+        long[] ms = {160, 77, 45, 7};
+        for (int i = 0; i < cats.length; i++) {
+            Painter.CatTotal ct = new Painter.CatTotal();
+            ct.name = cats[i];
+            ct.ms = ms[i] * 60000L;
+            ct.color = Cats.color(cats[i]);
+            v.cats.add(ct);
+        }
+
+        // 91 天
+        long now = System.currentTimeMillis();
+        for (int i = 90; i >= 0; i--) {
+            long t = now - i * 86400000L;
+            Calendar c = Calendar.getInstance();
+            c.setTimeInMillis(t);
+            Painter.Day d = new Painter.Day();
+            d.date = (c.get(Calendar.MONTH) + 1) + "月" + c.get(Calendar.DAY_OF_MONTH) + "日";
+            d.dayOfMonth = c.get(Calendar.DAY_OF_MONTH);
+            int dow = c.get(Calendar.DAY_OF_WEEK);
+            String[] wd = {"日", "一", "二", "三", "四", "五", "六"};
+            d.weekday = "周" + wd[dow - 1];
+            d.today = i == 0;
+            d.hasData = true;
+            int seed = (int) ((t / 86400000L) % 97);
+            long base = (long) (Math.abs(Math.sin(seed * 12.9898) * 43758.5453)) % 1;
+            double rnd = Math.abs(Math.sin(seed * 12.9898) * 43758.5453) % 1.0;
+            d.screenOnMs = (long) ((2.2 + rnd * 4.4) * 3600000L);
+            d.unlocks = 40 + (int) (rnd * 90);
+            if (i == 0) d.screenOnMs = 5 * 3600000L + 12 * 60000L;
+            v.days.add(d);
+        }
         return v;
-    }
-
-    static void add(Painter.VM v, int type, long ts, String label, long dur) {
-        Painter.Ev e = new Painter.Ev();
-        e.type = type;
-        e.ts = ts;
-        e.label = label;
-        e.durMs = dur;
-        v.events.add(e);
-    }
-
-    /** 占位图标：圆角方块 + 一个字 */
-    static Bitmap tile(String name, int size) {
-        Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b);
-        c.g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-        c.g.setColor(new Color(0x1E2030));
-        c.g.fill(new java.awt.geom.RoundRectangle2D.Float(0, 0, size, size, size * 0.25f, size * 0.25f));
-        c.g.setColor(new Color(0x9AA0E0));
-        c.g.setFont(new java.awt.Font("Dialog", java.awt.Font.PLAIN, (int) (size * 0.5f)));
-        String ch = name.substring(0, 1);
-        int sw = c.g.getFontMetrics().stringWidth(ch);
-        c.g.drawString(ch, (size - sw) / 2f, size * 0.68f);
-        return b;
     }
 }

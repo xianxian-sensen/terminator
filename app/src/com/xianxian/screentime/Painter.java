@@ -14,11 +14,15 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 所有绘制都在这里，只依赖 android.graphics。
- * 这样同一份代码既能给手机上跑，也能在电脑上用 Java2D 渲染出预览图。
+ * 共用底座：颜色、字体、模型、顶栏、图形小件。
+ * 具体页面在 PageTimeline / PageApps / PageTrend / PageRetro / PageSettings。
+ *
+ * 只依赖 android.graphics，所以同一份代码能在电脑上用 Java2D 渲染预览图。
+ * 注意：这里不能用 Canvas.save/restore/clipRect/translate（桌面垫片不支持）。
  */
 public class Painter {
 
+    // ------------------------------------------------------------ 颜色
     public static final int BG = 0xFF08090A;
     public static final int S1 = 0xFF141516;
     public static final int S2 = 0xFF1C1D1F;
@@ -29,6 +33,8 @@ public class Painter {
     public static final int BORDER = 0xFF23252A;
     public static final int ACC = 0xFF5E6AD2;
     public static final int AMBER = 0xFFF2C94C;
+    public static final int RED = 0xFFEB5757;
+    public static final int GREEN = 0xFF4FB286;
     public static final int TRACK = 0xFF141518;
 
     // 事件类型（Data 里做别名引用）
@@ -41,8 +47,16 @@ public class Painter {
     public static final int T_BOOT = 7;
     public static final int T_SHUTDOWN = 8;
 
+    // 页面
     public static final int TAB_TIMELINE = 0;
     public static final int TAB_APPS = 1;
+    public static final int TAB_TREND = 2;
+    public static final int TAB_RETRO = 3;
+    public static final int TAB_SETTINGS = 4;
+
+    public static final String[] TAB_NAMES = {"时间线", "应用", "趋势", "回溯"};
+
+    public static final float HEADER_H = 100f;
 
     public static float DEN = 3f;
     public static Typeface INTER;
@@ -50,28 +64,81 @@ public class Painter {
     public static Typeface CJKB = Typeface.DEFAULT_BOLD;
 
     static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
+    // 点击命中区：每次 draw 前清空，各页面往里登记
+    public static final ArrayList<float[]> HIT_RECTS = new ArrayList<>();
+    public static final ArrayList<String> HIT_KEYS = new ArrayList<>();
+
+    public static void hitReset() {
+        HIT_RECTS.clear();
+        HIT_KEYS.clear();
+    }
+
+    public static void hit(float top, float bottom, String key) {
+        hit(0f, top, Float.MAX_VALUE, bottom, key);
+    }
+
+    public static void hit(float left, float top, float right, float bottom, String key) {
+        HIT_RECTS.add(new float[]{left, top, right, bottom});
+        HIT_KEYS.add(key);
+    }
+
+    /** 在内容坐标 (x, y) 处命中的 key，没有就 null */
+    public static String hitAt(float x, float y) {
+        for (int i = HIT_RECTS.size() - 1; i >= 0; i--) {
+            float[] r = HIT_RECTS.get(i);
+            if (y >= r[1] && y < r[3] && x >= r[0] && x < r[2]) return HIT_KEYS.get(i);
+        }
+        return null;
+    }
+
     static final SimpleDateFormat HM = new SimpleDateFormat("HH:mm", Locale.CHINA);
 
-    // ------------------------------------------------------------ 数据模型
-    public static class Ev {
+    // ------------------------------------------------------------ 模型
+    /** 一段连续的前台使用：打开 → 关闭/切走/息屏 */
+    public static class Session {
+        public long start, end;
+        public String pkg;
+        public String label;
+        public Bitmap icon;
+        public String cat;
+        public int opens;      // 这段时间里打开了几次
+        public boolean ongoing;
+        public long durMs() { return Math.max(0, end - start); }
+    }
+
+    public static class App {
+        public String pkg;
+        public String label;
+        public String cat;
+        public long ms;
+        public Bitmap icon;
+        public boolean[] minutes;
+        public int opens;
+        public float share;    // 占今日应用总时长
+    }
+
+    public static class Day {
+        public String date;        // M月d日
+        public String weekday;     // 周二
+        public int dayOfMonth;
+        public long screenOnMs;
+        public int unlocks;
+        public boolean today;
+        public boolean hasData;
+    }
+
+    public static class CatTotal {
+        public String name;
+        public long ms;
+        public int color;
+    }
+
+    /** 原始事件（时间线的「原始事件」模式用） */
+    public static class Raw {
         public int type;
         public long ts;
         public String label;
         public long durMs;
-    }
-
-    public static class App {
-        public String label;
-        public long ms;
-        public Bitmap icon;
-    }
-
-    public static class Day {
-        public String date;
-        public String weekday;
-        public int events;
-        public long screenOnMs;
-        public long aggMs;
     }
 
     public static class VM {
@@ -80,23 +147,52 @@ public class Painter {
         public int unlocks;
         public int switches;
         public boolean[] minuteOn = new boolean[1440];
-        public boolean[] minuteApp = new boolean[1440];
-        public final List<Ev> events = new ArrayList<>();
+        public final List<Session> sessions = new ArrayList<>();
         public final List<App> apps = new ArrayList<>();
-        public int filter;   // 0 全部, 1 只看应用
+        public final List<CatTotal> cats = new ArrayList<>();
+        public final List<Raw> raw = new ArrayList<>();    // 倒序
+        public final List<Day> days = new ArrayList<>();   // 老 → 新，最后一个是今天
         public int tab;
+        public int mode;              // 时间线：0 会话，1 原始
+        public String expandedPkg;    // 应用页展开的包名
+        public int limitMin;          // 每日上限分钟，0 = 没设
+        public String hint;           // 空状态提示
     }
 
     // ------------------------------------------------------------ 基础工具
-    static float dp(float v) { return v * DEN; }
+    public static float dp(float v) { return v * DEN; }
 
     public static String hm(long ts) { return HM.format(new Date(ts)); }
     public static String pad2(int v) { return v < 10 ? "0" + v : "" + v; }
 
     public static String durShort(long ms) {
-        long m = ms / 60000L;
+        long m = Math.round(ms / 60000.0);
+        if (m < 1) return "0m";
         if (m < 60) return m + "m";
-        return (m / 60) + "h" + (m % 60) + "m";
+        long h = m / 60, r = m % 60;
+        return r == 0 ? h + "h" : h + "h" + r + "m";
+    }
+
+    /** 大号时长："5 小时 12 分" 拆成三段供 hero 混排 */
+    public static String[] durLong(long ms) {
+        long m = Math.max(0, ms) / 60000L;
+        return new String[]{"" + (m / 60), pad2((int) (m % 60))};
+    }
+
+    public static String pct(long a, long b) {
+        if (b <= 0) return "0%";
+        return Math.round(a * 100.0 / b) + "%";
+    }
+
+    public static int mix(int c1, int c2, float f) {
+        if (f < 0) f = 0;
+        if (f > 1) f = 1;
+        int a1 = (c1 >>> 24) & 255, r1 = (c1 >> 16) & 255, g1 = (c1 >> 8) & 255, b1 = c1 & 255;
+        int a2 = (c2 >>> 24) & 255, r2 = (c2 >> 16) & 255, g2 = (c2 >> 8) & 255, b2 = c2 & 255;
+        return (((int) (a1 + (a2 - a1) * f)) << 24)
+                | (((int) (r1 + (r2 - r1) * f)) << 16)
+                | (((int) (g1 + (g2 - g1) * f)) << 8)
+                | ((int) (b1 + (b2 - b1) * f));
     }
 
     static float text(Canvas c, String s, float x, float yb, float sp, int color, Typeface tf) {
@@ -109,6 +205,19 @@ public class Painter {
         return P.measureText(s);
     }
 
+    /** 右对齐：right 是右边缘 */
+    static float textR(Canvas c, String s, float right, float yb, float sp, int color, Typeface tf) {
+        float wd = width(s, sp, tf);
+        text(c, s, right - wd, yb, sp, color, tf);
+        return wd;
+    }
+
+    /** 居中 */
+    static void textC(Canvas c, String s, float cx, float yb, float sp, int color, Typeface tf) {
+        float wd = width(s, sp, tf);
+        text(c, s, cx - wd / 2f, yb, sp, color, tf);
+    }
+
     static float width(String s, float sp, Typeface tf) {
         P.reset();
         P.setAntiAlias(true);
@@ -117,299 +226,184 @@ public class Painter {
         return P.measureText(s);
     }
 
-    // -------------------------------------------------------------- 顶栏
-    public static void header(Canvas c, float w, int tab, int filter) {
+    static void rect(Canvas c, float l, float t, float r, float b, int color) {
         P.reset();
-        P.setColor(MUTED);
-        P.setStrokeWidth(dp(1.4f));
-        for (int i = 0; i < 3; i++) c.drawLine(dp(20), dp(22 + i * 5), dp(34), dp(22 + i * 5), P);
+        P.setColor(color);
+        c.drawRect(l, t, r, b, P);
+    }
 
-        text(c, "Terminator", dp(46), dp(30), 22, FG, CJKB);
+    static void round(Canvas c, float l, float t, float r, float b, float rad, int color) {
+        P.reset();
+        P.setColor(color);
+        c.drawRoundRect(new RectF(l, t, r, b), dp(rad), dp(rad), P);
+    }
 
+    static void line(Canvas c, float x1, float y1, float x2, float y2, float sw, int color) {
+        P.reset();
+        P.setColor(color);
+        P.setStrokeWidth(dp(sw));
+        c.drawLine(x1, y1, x2, y2, P);
+    }
+
+    /** 横向分隔线（1px） */
+    static void hr(Canvas c, float w, float y) {
+        rect(c, 0f, y, w, y + dp(1), DIV);
+    }
+
+    /** 页首小标题：左边标题，右边附注 */
+    static void sectionTitle(Canvas c, float w, float y, String title, String note, int noteColor) {
+        text(c, title, dp(20), y, 17, FG, CJKB);
+        if (note != null && note.length() > 0) textR(c, note, w - dp(20), y - dp(1), 11, noteColor, CJK);
+    }
+
+    // ------------------------------------------------------------ 顶栏
+    public static void header(Canvas c, float w, int tab) {
+        // 标题
+        text(c, "Terminator", dp(20), dp(35), 21, FG, CJKB);
+
+        // 齿轮
+        float gx = w - dp(30), gy = dp(26);
         P.reset();
         P.setStyle(Paint.Style.STROKE);
         P.setStrokeWidth(dp(1.5f));
-        P.setColor(MUTED);
-        c.drawCircle(w - dp(62), dp(24), dp(5.5f), P);
-        c.drawLine(w - dp(58), dp(28), w - dp(54), dp(32), P);
-
-        P.setColor(filter == 0 ? MUTED : ACC);
-        for (int i = 0; i < 3; i++) {
-            float half = (14 - i * 4.5f) / 2f;
-            c.drawLine(w - dp(24) - dp(half), dp(20 + i * 4.6f),
-                       w - dp(24) + dp(half), dp(20 + i * 4.6f), P);
+        P.setColor(tab == TAB_SETTINGS ? ACC : MUTED);
+        c.drawCircle(gx, gy, dp(4.6f), P);
+        for (int i = 0; i < 8; i++) {
+            double a = Math.PI * 2 * i / 8.0;
+            float c1 = (float) Math.cos(a), s1 = (float) Math.sin(a);
+            c.drawLine(gx + c1 * dp(6.4f), gy + s1 * dp(6.4f),
+                    gx + c1 * dp(8.2f), gy + s1 * dp(8.2f), P);
         }
 
-        String[] tabs = {"时间线", "应用", "回溯"};
+        // tabs
         float x = dp(20);
-        for (int i = 0; i < tabs.length; i++) {
+        for (int i = 0; i < TAB_NAMES.length; i++) {
             boolean on = tab == i;
-            float tw = text(c, tabs[i], x, dp(62), 14, on ? FG : MUTED, on ? CJKB : CJK);
+            float tw = text(c, TAB_NAMES[i], x, dp(68), 14, on ? FG : MUTED, on ? CJKB : CJK);
             if (on) {
-                P.reset();
-                P.setColor(ACC);
-                c.drawRoundRect(new RectF(x, dp(72), x + tw, dp(74.5f)), dp(1.2f), dp(1.2f), P);
+                round(c, x, dp(75), x + tw, dp(77.5f), 1.2f, ACC);
             }
-            x += tw + dp(24);
+            x += tw + dp(22);
         }
-        P.reset();
-        P.setColor(BORDER);
-        P.setStrokeWidth(dp(1));
-        c.drawLine(0, dp(95), w, dp(95), P);
+        hr(c, w, dp(HEADER_H - 1));
     }
 
-    /** 顶栏 tab 的可点范围（返回 {left,right}），在 Android 端用于命中测试 */
-    public static void tabBounds(Canvas c, float tabWidths0, float tabWidths1, float[] out) {
-        out[0] = dp(20);
-        out[1] = dp(20) + tabWidths0;
-        out[2] = dp(20) + tabWidths0 + dp(24);
-        out[3] = out[2] + tabWidths1;
+    /** 设置齿轮的可点矩形 */
+    public static RectF gearHit(float w) {
+        return new RectF(w - dp(44), 0, w - dp(16), dp(44));
     }
 
-    // -------------------------------------------------------------- 权限页
-    public static void permission(Canvas c, float w) {
-        float cy = dp(180);
-        text(c, "需要一项系统权限", dp(20), cy, 12, MUTED, CJK);
-        text(c, "使用情况访问", dp(20), cy + dp(34), 24, FG, CJKB);
-        String[] lines = {
-                "屏幕时间不读你的内容，只读系统里记的事件：",
-                "亮屏、息屏、解锁、哪个应用在前台。",
-                "",
-                "打开「使用情况访问」，在列表里找到「屏幕时间」，允许即可。"
-        };
-        float y = cy + dp(70);
-        for (String s : lines) {
-            if (s.length() > 0) text(c, s, dp(20), y, 13, MUTED, CJK);
-            y += dp(22);
-        }
-        float bw = dp(112), bh = dp(40);
-        RectF btn = new RectF(dp(20), y + dp(24), dp(20) + bw, y + dp(24) + bh);
-        P.reset();
-        P.setColor(ACC);
-        c.drawRoundRect(btn, dp(8), dp(8), P);
-        float tw = width("去开启", 14, CJKB);
-        text(c, "去开启", btn.centerX() - tw / 2f, btn.centerY() + dp(5), 14, 0xFFFFFFFF, CJKB);
-        text(c, "回来之后会自动刷新", dp(20), btn.bottom + dp(26), 12, FAINT, CJK);
-    }
-
-    public static float permissionButtonTop = 0;
-
-    // -------------------------------------------------------------- 总览
-    static void hero(Canvas c, float w, long ms, String label, String left, String right) {
-        text(c, label, dp(20), dp(14), 11, MUTED, CJK);
-        long m = ms / 60000L;
-        String h = "" + (m / 60), mm = pad2((int) (m % 60));
+    // ------------------------------------------------------------ 总览（hero + 24h 条）
+    /** 返回占用的高度 */
+    public static float hero(Canvas c, float w, VM v, String label) {
+        text(c, label, dp(20), dp(20), 11, MUTED, CJK);
+        String[] d = durLong(v.screenOnMs);
         float x = dp(20);
-        x += text(c, h, x, dp(64), 38, FG, INTER);
-        x += text(c, " 小时 ", x, dp(64), 15, MUTED, CJK);
-        x += text(c, mm, x, dp(64), 38, FG, INTER);
-        x += text(c, " 分", x, dp(64), 15, MUTED, CJK);
-        float tw = width(right, 12, CJK);
-        text(c, right, w - dp(20) - tw, dp(64), 12, MUTED, CJK);
-        text(c, left, dp(20), dp(88), 12, MUTED, CJK);
+        x += text(c, d[0], x, dp(72), 40, FG, INTER);
+        x += text(c, " 小时 ", x, dp(72), 15, MUTED, CJK);
+        x += text(c, d[1], x, dp(72), 40, FG, INTER);
+        x += text(c, " 分", x, dp(72), 15, MUTED, CJK);
+
+        // 右上角：超时提示或占比
+        if (v.limitMin > 0) {
+            long limMs = v.limitMin * 60000L;
+            boolean over = v.screenOnMs > limMs;
+            String s = over ? "超 " + durShort(v.screenOnMs - limMs) : "上限 " + durShort(limMs);
+            textR(c, s, w - dp(20), dp(34), 12, over ? AMBER : FAINT, CJK);
+            // 进度条
+            float bw = dp(84);
+            round(c, w - dp(20) - bw, dp(46), w - dp(20), dp(50), 2f, TRACK);
+            float f = Math.min(1f, (float) v.screenOnMs / (float) limMs);
+            round(c, w - dp(20) - bw, dp(46), w - dp(20) - bw + bw * f, dp(50), 2f,
+                    over ? AMBER : ACC);
+        }
+
+        String left = v.unlocks + " 次解锁 · " + v.switches + " 次切换";
+        if (v.fgMs > 0) left += " · 应用占亮屏 " + pct(v.fgMs, v.screenOnMs);
+        text(c, left, dp(20), dp(94), 12, MUTED, CJK);
+
+        strip(c, w, v);
+        return dp(158);
     }
+
+    public static final float STRIP_TOP = 108f;
 
     static void strip(Canvas c, float w, VM v) {
         float x0 = dp(20), x1 = w - dp(20);
         float gap = dp(2);
         int n = 24;
         float bw = (x1 - x0 - gap * (n - 1)) / n;
-        float top = dp(104), h = dp(18);
+        float top = dp(STRIP_TOP), h = dp(20);
         for (int i = 0; i < n; i++) {
-            int onCnt = 0, appCnt = 0;
+            int onCnt = 0;
             for (int k = 0; k < 60; k++) {
                 int mi = i * 60 + k;
-                if (mi < 1440) {
-                    if (v.minuteOn[mi]) onCnt++;
-                    if (v.minuteApp[mi]) appCnt++;
-                }
+                if (mi < 1440 && v.minuteOn[mi]) onCnt++;
             }
             int color;
-            if (appCnt >= 30) color = ACC;
-            else if (onCnt >= 18) color = 0x735E6AD2;
+            if (onCnt >= 50) color = ACC;
+            else if (onCnt >= 30) color = 0xB35E6AD2;
+            else if (onCnt > 0) color = 0x595E6AD2;
             else color = TRACK;
-            P.reset();
-            P.setColor(color);
-            float bx = x0 + i * (bw + gap);
-            c.drawRoundRect(new RectF(bx, top, bx + bw, top + h), dp(2.5f), dp(2.5f), P);
+            round(c, x0 + i * (bw + gap), top, x0 + i * (bw + gap) + bw, top + h, 2.5f, color);
         }
         java.util.Calendar cal = java.util.Calendar.getInstance();
         int nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE);
         float nx = x0 + (x1 - x0) * (nowMin / 1440f);
         if (nx < x0) nx = x0;
-        if (nx > x1 + dp(2)) nx = x1 + dp(2);
-        P.reset();
-        P.setColor(FG);
-        P.setStrokeWidth(dp(1.2f));
-        c.drawLine(nx, top - dp(4), nx, top + h + dp(5), P);
+        if (nx > x1) nx = x1;
+        rect(c, nx - dp(0.5f), top - dp(4), nx + dp(0.5f), top + h + dp(4), FG);
         String[] marks = {"00", "06", "12", "18"};
         int[] hrs = {0, 6, 12, 18};
         for (int i = 0; i < 4; i++) {
-            text(c, marks[i], x0 + (bw + gap) * hrs[i], top + dp(30), 10, FAINT, INTER);
+            text(c, marks[i], x0 + (bw + gap) * hrs[i], top + h + dp(14), 10, FAINT, INTER);
         }
-        float nw = width("现在", 10, CJK);
-        text(c, "现在", x1 - nw, top + dp(30), 10, MUTED, CJK);
+        textR(c, "现在", x1, top + h + dp(14), 10, MUTED, CJK);
     }
 
-    // -------------------------------------------------------------- 时间线
-    public static void timeline(Canvas c, float w, VM v) {
-        hero(c, w, v.screenOnMs, "今日亮屏",
-                v.unlocks + " 次解锁 · " + v.switches + " 次切换", "");
-        strip(c, w, v);
-
-        text(c, "今天", dp(20), dp(172), 17, FG, CJKB);
-        float cx = dp(20) + width("今天", 17, CJKB) + dp(8);
-        cx += text(c, "" + v.events.size(), cx, dp(172), 11, MUTED, INTER);
-        text(c, v.filter == 1 ? " 条应用事件" : " 条事件", cx, dp(172), 11, MUTED, CJK);
-        P.reset(); P.setColor(DIV); c.drawRect(0f, dp(185), w, dp(186), P);
-
-        float y = dp(186);
-        for (int i = 0; i < v.events.size(); i++) {
-            eventRow(c, w, y, v.events.get(i), i == 0);
-            y += dp(44);
-        }
-        if (v.events.isEmpty()) {
-            String empty = "今天还没有任何记录";
-            text(c, empty, w / 2f - width(empty, 13, CJK) / 2f, y + dp(70), 13, FAINT, CJK);
-        }
-        String hint = "每 60 秒自动刷新";
-        text(c, hint, w / 2f - width(hint, 11, CJK) / 2f, y + dp(28), 11, FAINT, CJK);
-    }
-
-    static void eventRow(Canvas c, float w, float y, Ev e, boolean live) {
-        float h = dp(44);
-        if (live) {
+    // ------------------------------------------------------------ 小件
+    /** 应用图标：有图就画，没有就画圆角底色块 + 名字首字 */
+    static void icon(Canvas c, Bitmap bmp, float left, float top, float size, String label, int tint) {
+        if (bmp != null) {
             P.reset();
-            P.setColor(0x1A5E6AD2);
-            c.drawRect(0f, y, w, y + h, P);
-            P.reset();
-            P.setColor(ACC);
-            c.drawRect(0f, y, dp(1.8f), y + h, P);
+            c.drawBitmap(bmp, null, new RectF(left, top, left + size, top + size), P);
+            return;
         }
-        float cx = dp(28), cy = y + h / 2f;
-        String name = "", action = "";
-        switch (e.type) {
-            case T_SCREEN_ON: glyphScreen(c, cx, cy, true); name = "亮屏"; break;
-            case T_SCREEN_OFF: glyphScreen(c, cx, cy, false); name = "息屏"; break;
-            case T_UNLOCK: glyphLock(c, cx, cy, true); name = "解锁"; break;
-            case T_LOCK: glyphLock(c, cx, cy, false); name = "锁屏"; break;
-            case T_APP_OPEN: glyphAppOpen(c, cx, cy); name = e.label; action = "打开"; break;
-            case T_APP_CLOSE: glyphAppClose(c, cx, cy); name = e.label; action = "关闭"; break;
-            case T_BOOT: glyphScreen(c, cx, cy, true); name = "开机"; break;
-            case T_SHUTDOWN: glyphScreen(c, cx, cy, false); name = "关机"; break;
-            default: glyphScreen(c, cx, cy, false); name = e.label; break;
-        }
-        text(c, hm(e.ts), dp(48), cy + dp(4.5f), 12, live ? 0xFFB9BEF0 : MUTED, INTER);
-        float x = dp(96);
-        x += text(c, name, x, cy + dp(5), 15, FG, CJK);
-        if (action.length() > 0) text(c, action, x + dp(5), cy + dp(5), 13, MUTED, CJK);
-        if (e.durMs > 0) {
-            String ds = durShort(e.durMs);
-            float dw = width(ds, 11, INTER);
-            text(c, ds, w - dp(20) - dw, cy + dp(4), 11, MUTED, INTER);
-        }
-        if (!live) {
-            P.reset();
-            P.setColor(DIV);
-            c.drawRect(0f, y + h, w, y + h + dp(1), P);
+        float rad = (size / DEN) * 0.22f;
+        round(c, left, top, left + size, top + size, rad, mix(S2, tint, 0.30f));
+        if (label != null && label.length() > 0) {
+            String ch = label.substring(0, 1);
+            float sp = size / DEN * 0.44f;
+            float wd = width(ch, sp, CJKB);
+            text(c, ch, left + size / 2f - wd / 2f, top + size / 2f + size * 0.16f,
+                    sp, 0xFFEDEEF2, CJKB);
         }
     }
 
-    // -------------------------------------------------------------- 应用
-    public static void apps(Canvas c, float w, VM v) {
-        hero(c, w, v.screenOnMs, "今日亮屏",
-                "共 " + v.apps.size() + " 个应用", "占亮屏 " + pct(v.fgMs, v.screenOnMs));
-        P.reset(); P.setColor(DIV); c.drawRect(0f, dp(100), w, dp(101), P);
-
-        text(c, "应用", dp(20), dp(130), 17, FG, CJKB);
-        float ax = dp(20) + width("应用", 17, CJKB) + dp(8);
-        ax += text(c, "" + v.apps.size(), ax, dp(130), 11, MUTED, INTER);
-        text(c, " 个", ax, dp(130), 11, MUTED, CJK);
-        P.reset(); P.setColor(DIV); c.drawRect(0f, dp(147), w, dp(148), P);
-
-        long max = 1;
-        for (App a : v.apps) if (a.ms > max) max = a.ms;
-        float y = dp(148);
-        for (App a : v.apps) {
-            appRow(c, w, y, a, max);
-            y += dp(52);
+    /** 分段控件（会话 / 原始；按时长 / 按分类） */
+    public static float segment(Canvas c, float x, float y, String[] items, int sel) {
+        float padH = dp(12), h = dp(28), gap = dp(3);
+        float total = gap * 2;
+        float[] ws = new float[items.length];
+        for (int i = 0; i < items.length; i++) {
+            ws[i] = width(items[i], 12, CJK);
+            total += ws[i] + padH * 2;
         }
-        if (v.apps.isEmpty()) {
-            String empty = "今天还没有应用时长";
-            text(c, empty, w / 2f - width(empty, 13, CJK) / 2f, y + dp(70), 13, FAINT, CJK);
+        round(c, x, y, x + total, y + h, 14, S1);
+        float cx = x + gap;
+        for (int i = 0; i < items.length; i++) {
+            boolean on = i == sel;
+            if (on) round(c, cx, y + gap, cx + ws[i] + padH * 2, y + h - gap, 11, S2);
+            textC(c, items[i], cx + padH + ws[i] / 2f, y + h / 2f + dp(4), 12,
+                    on ? FG : MUTED, on ? CJKB : CJK);
+            cx += ws[i] + padH * 2 + gap;
         }
-        String hint = "按今日累计排序";
-        text(c, hint, w / 2f - width(hint, 11, CJK) / 2f, y + dp(28), 11, FAINT, CJK);
+        return total;
     }
 
-    static void appRow(Canvas c, float w, float y, App a, long max) {
-        float h = dp(52);
-        P.reset();
-        if (a.icon != null) {
-            c.drawBitmap(a.icon, null, new RectF(dp(16), y + dp(14), dp(42), y + dp(40)), P);
-        } else {
-            P.setColor(S2);
-            c.drawRoundRect(new RectF(dp(16), y + dp(14), dp(42), y + dp(40)), dp(7), dp(7), P);
-        }
-        text(c, a.label, dp(50), y + dp(22), 15, FG, CJK);
-        String ds = durShort(a.ms);
-        float dw = width(ds, 12, INTER);
-        text(c, ds, w - dp(20) - dw, y + dp(22), 12, MUTED, INTER);
-        P.reset();
-        P.setColor(TRACK);
-        c.drawRoundRect(new RectF(dp(50), y + dp(34), w - dp(20), y + dp(37)), dp(1.5f), dp(1.5f), P);
-        P.setColor(ACC);
-        float frac = Math.max(0.02f, (float) a.ms / (float) max);
-        c.drawRoundRect(new RectF(dp(50), y + dp(34), dp(50) + (w - dp(70)) * frac, y + dp(37)),
-                dp(1.5f), dp(1.5f), P);
-        P.reset();
-        P.setColor(DIV);
-        c.drawRect(0f, y + h, w, y + h + dp(1), P);
-    }
+    public static float segmentHeight() { return dp(28); }
 
-    public static String pct(long a, long b) {
-        if (b <= 0) return "0%";
-        return Math.round(a * 100.0 / b) + "%";
-    }
-
-    // -------------------------------------------------------------- 回溯
-    public static void probe(Canvas c, float w, java.util.List<Day> days, java.util.List<String> head) {
-        text(c, "本地存档", dp(20), dp(28), 17, FG, CJKB);
-        float dy = dp(54);
-        if (head != null) {
-            for (String s : head) {
-                text(c, s, dp(20), dy, 12, MUTED, CJK);
-                dy += dp(20);
-            }
-        }
-        P.reset(); P.setColor(DIV); c.drawRect(0f, dy + dp(4), w, dy + dp(5), P);
-
-        float y = dy + dp(5);
-        for (Day d : days) {
-            float cy = y + dp(22);
-            float x = dp(20);
-            x += text(c, d.date, x, cy + dp(5), 15, FG, CJK);
-            text(c, d.weekday, x + dp(6), cy + dp(4), 12, MUTED, CJK);
-
-            // 第一行：事件
-            String l1 = d.events > 0 ? d.events + " 条事件" : "无事件";
-            float w1 = width(l1, 12, INTER);
-            text(c, l1, w - dp(20) - w1, cy + dp(4), 12, d.events > 0 ? MUTED : FAINT, INTER);
-            // 第二行：聚合统计里的前台时长
-            String l2 = d.aggMs > 0 ? "聚合 " + durShort(d.aggMs) : "无聚合数据";
-            float w2 = width(l2, 11, INTER);
-            text(c, l2, w - dp(20) - w2, cy + dp(24), 11, d.aggMs > 0 ? 0xFF8A8F98 : FAINT, INTER);
-            if (d.screenOnMs > 0) {
-                String l3 = "亮屏 " + durShort(d.screenOnMs);
-                text(c, l3, dp(20) + width(d.date, 15, CJK) + dp(6), cy + dp(24), 11, FAINT, CJK);
-            }
-            P.reset(); P.setColor(DIV);
-            c.drawRect(0f, y + dp(52), w, y + dp(53), P);
-            y += dp(52);
-        }
-    }
-
-    // -------------------------------------------------------------- 图形
+    // ------------------------------------------------------------ 图形小件
     static void glyphScreen(Canvas c, float cx, float cy, boolean on) {
         P.reset();
         P.setStyle(Paint.Style.STROKE);
@@ -429,41 +423,20 @@ public class Painter {
         P.reset();
         P.setStyle(Paint.Style.STROKE);
         P.setStrokeWidth(dp(1.4f));
-        P.setColor(open ? ACC : 0xFF3A3D45);
-        c.drawRoundRect(new RectF(cx - dp(5), cy - dp(1.5f), cx + dp(5), cy + dp(6.5f)),
+        P.setColor(open ? MUTED : 0xFF3A3D45);
+        c.drawRoundRect(new RectF(cx - dp(4.5f), cy - dp(1), cx + dp(4.5f), cy + dp(6)),
                 dp(2.2f), dp(2.2f), P);
-        c.drawArc(new RectF(cx - dp(3.2f), cy - dp(8f), cx + dp(3.2f), cy - dp(1.5f)),
-                180, 180, false, P);
-        if (open) {
-            P.setStyle(Paint.Style.FILL);
-            c.drawRoundRect(new RectF(cx - dp(2.8f), cy + dp(1.6f), cx + dp(2.8f), cy + dp(3.4f)),
-                    dp(0.9f), dp(0.9f), P);
-        }
+        c.drawArc(new RectF(cx - dp(3), cy - dp(7f), cx + dp(3), cy - dp(1)), 180, 180, false, P);
     }
 
-    static void glyphAppOpen(Canvas c, float cx, float cy) {
-        RectF r = new RectF(cx - dp(7), cy - dp(7), cx + dp(7), cy + dp(7));
+    static void glyphDot(Canvas c, float cx, float cy, int color) {
         P.reset();
-        P.setStyle(Paint.Style.STROKE);
-        P.setStrokeWidth(dp(1.4f));
-        P.setColor(AMBER);
-        c.drawOval(r, P);
-        P.setStyle(Paint.Style.FILL);
-        c.drawArc(r, 90, 180, true, P);
+        P.setColor(color);
+        c.drawCircle(cx, cy, dp(3.5f), P);
     }
 
-    static void glyphAppClose(Canvas c, float cx, float cy) {
-        P.reset();
-        P.setStyle(Paint.Style.FILL);
-        P.setColor(0xFF33363E);
-        c.drawCircle(cx, cy, dp(7), P);
-        P.setStyle(Paint.Style.STROKE);
-        P.setStrokeWidth(dp(1.4f));
-        P.setColor(0xFF6B6E78);
-        Path p = new Path();
-        p.moveTo(cx - dp(3), cy);
-        p.lineTo(cx - dp(1), cy + dp(2.5f));
-        p.lineTo(cx + dp(3), cy - dp(2.5f));
-        c.drawPath(p, P);
+    /** 空状态 */
+    static void empty(Canvas c, float w, float y, String msg) {
+        textC(c, msg, w / 2f, y, 13, FAINT, CJK);
     }
 }

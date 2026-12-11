@@ -6,6 +6,7 @@ import android.content.Context;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.content.pm.PackageManager;
 
 public class MainActivity extends Activity {
 
@@ -20,6 +21,8 @@ public class MainActivity extends Activity {
         root = new UI.Root(this);
         setContentView(root);
         Store.schedule(this);
+        Notifier.ensure(this);
+        askNotification();
     }
 
     @Override protected void onResume() {
@@ -27,6 +30,7 @@ public class MainActivity extends Activity {
         if (root != null) {
             root.reload();
             root.onShow();
+            checkLimit();
             final MainActivity self = this;
             new Thread(new Runnable() {
                 public void run() {
@@ -38,6 +42,40 @@ public class MainActivity extends Activity {
                     });
                 }
             }).start();
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (root != null && root.back()) return;
+        super.onBackPressed();
+    }
+
+    void askNotification() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                if (checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                        != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 11);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 到上限就提醒一次，一天只提一次 */
+    void checkLimit() {
+        try {
+            int lim = Prefs.limitMin(this);
+            if (lim <= 0 || !Prefs.remind(this)) return;
+            if (!hasUsageAccess(this)) return;
+            long ms = (root != null && root.data != null) ? root.data.screenOnMs : 0;
+            if (ms < lim * 60000L) return;
+            long today = History.todayStart();
+            if (Prefs.notifiedDay(this) == today) return;
+            Prefs.setNotifiedDay(this, today);
+            Notifier.limit(this, "已经亮屏 " + Painter.durShort(ms)
+                    + "，超过你定的 " + Painter.durShort(lim * 60000L));
+        } catch (Throwable ignored) {
         }
     }
 

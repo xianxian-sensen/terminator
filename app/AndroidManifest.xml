@@ -6,6 +6,7 @@
     <!-- Android 11+ 包可见性：不声明的话拿不到别家应用的名字和图标 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
         <intent>
