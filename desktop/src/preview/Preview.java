@@ -7,11 +7,9 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import com.xianxian.screentime.Cats;
 import com.xianxian.screentime.PageAppDetail;
-import com.xianxian.screentime.PageApps;
-import com.xianxian.screentime.PageRetro;
+import com.xianxian.screentime.PageHistory;
 import com.xianxian.screentime.PageSettings;
-import com.xianxian.screentime.PageTimeline;
-import com.xianxian.screentime.PageTrend;
+import com.xianxian.screentime.PageToday;
 import com.xianxian.screentime.Painter;
 
 import javax.imageio.ImageIO;
@@ -44,10 +42,10 @@ public class Preview {
         }
         String out = args.length > 0 ? args[0] : "/tmp/preview.png";
 
-        BufferedImage a = render("timeline");
-        BufferedImage b = render("apps");
-        BufferedImage c = render("trend");
-        BufferedImage d = render("retro");
+        BufferedImage a = render("today");
+        BufferedImage b = render("todayapps");
+        BufferedImage c = render("history");
+        BufferedImage d = render("detail");
         BufferedImage e = render("settings");
 
         int gap = 60;
@@ -81,11 +79,9 @@ public class Preview {
             Painter.VM vm = vm();
             Painter.headerDetail(hc, pw, vm.apps.get(0).label);
         } else {
-        int tab = "timeline".equals(page) ? Painter.TAB_TIMELINE
-                : "apps".equals(page) ? Painter.TAB_APPS
-                : "trend".equals(page) ? Painter.TAB_TREND
-                : "retro".equals(page) ? Painter.TAB_RETRO
-                : Painter.TAB_SETTINGS;
+        int tab = "history".equals(page) ? Painter.TAB_HISTORY
+                : "settings".equals(page) ? Painter.TAB_SETTINGS
+                : Painter.TAB_TODAY;
         Painter.header(hc, pw, tab);
         }
 
@@ -95,10 +91,9 @@ public class Preview {
         bc.g.fillRect(0, 0, pw, ph - hh);
 
         Painter.hitReset();
-        if ("timeline".equals(page)) PageTimeline.draw(bc, pw, vm());
-        else if ("apps".equals(page)) PageApps.draw(bc, pw, vm());
-        else if ("trend".equals(page)) PageTrend.draw(bc, pw, vm());
-        else if ("retro".equals(page)) PageRetro.draw(bc, pw, vm(), 18432, ts(0));
+        if ("today".equals(page)) PageToday.draw(bc, pw, vm());
+        else if ("todayapps".equals(page)) { Painter.VM t = vm(); t.pm = 1; PageToday.draw(bc, pw, t); }
+        else if ("history".equals(page)) PageHistory.draw(bc, pw, vm(), 18432, ts(0));
         else if ("settings".equals(page)) PageSettings.draw(bc, pw, 300, true, true, 18432, ts(0));
         else {
             Painter.VM v = vm();

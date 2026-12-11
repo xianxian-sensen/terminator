@@ -15,7 +15,7 @@ import java.util.Locale;
 
 /**
  * 共用底座：颜色、字体、模型、顶栏、图形小件。
- * 具体页面在 PageTimeline / PageApps / PageTrend / PageRetro / PageSettings。
+ * 具体页面：PageToday（今天）/ PageHistory（历史）/ PageAppDetail / PageSettings。
  *
  * 只依赖 android.graphics，所以同一份代码能在电脑上用 Java2D 渲染预览图。
  * 注意：这里不能用 Canvas.save/restore/clipRect/translate（桌面垫片不支持）。
@@ -47,14 +47,12 @@ public class Painter {
     public static final int T_BOOT = 7;
     public static final int T_SHUTDOWN = 8;
 
-    // 页面
-    public static final int TAB_TIMELINE = 0;
-    public static final int TAB_APPS = 1;
-    public static final int TAB_TREND = 2;
-    public static final int TAB_RETRO = 3;
-    public static final int TAB_SETTINGS = 4;
+    // 页面：只有两页 + 设置
+    public static final int TAB_TODAY = 0;
+    public static final int TAB_HISTORY = 1;
+    public static final int TAB_SETTINGS = 2;
 
-    public static final String[] TAB_NAMES = {"时间线", "应用", "趋势", "回溯"};
+    public static final String[] TAB_NAMES = {"今天", "历史"};
 
     public static final float HEADER_H = 100f;
 
@@ -157,7 +155,8 @@ public class Painter {
         public final List<Raw> raw = new ArrayList<>();    // 倒序
         public final List<Day> days = new ArrayList<>();   // 老 → 新，最后一个是今天
         public int tab;
-        public int mode;              // 时间线：0 会话，1 原始
+        public int pm;                // 今天页：0 时间线，1 应用
+        public int mode;              // 时间线里：0 连续使用，1 原始事件
         public int limitMin;          // 每日上限分钟，0 = 没设
         public String hint;           // 空状态提示
     }
@@ -290,8 +289,14 @@ public class Painter {
             if (on) {
                 round(c, x, dp(75), x + tw, dp(77.5f), 1.2f, ACC);
             }
-            x += tw + dp(22);
+            x += tw + dp(26);
         }
+        // 今天是几号
+        java.util.Calendar nc = java.util.Calendar.getInstance();
+        String[] wdn = {"日", "一", "二", "三", "四", "五", "六"};
+        SimpleDateFormat dfDay = new SimpleDateFormat("M月d日", Locale.CHINA);
+        textR(c, dfDay.format(new Date()) + " 周" + wdn[nc.get(java.util.Calendar.DAY_OF_WEEK) - 1],
+                w - dp(20), dp(68), 11, FAINT, CJK);
         hr(c, w, dp(HEADER_H - 1));
     }
 
@@ -435,6 +440,24 @@ public class Painter {
     }
 
     public static float segmentHeight() { return dp(28); }
+
+    /** 右对齐的文字切换，比药丸轻，用在二级切换上 */
+    public static float miniSeg(Canvas c, float right, float y, String[] items, int sel) {
+        float gap = dp(16);
+        float total = 0;
+        for (int i = 0; i < items.length; i++) {
+            total += width(items[i], 11, sel == i ? CJKB : CJK);
+        }
+        total += gap * (items.length - 1);
+        float x = right - total;
+        for (int i = 0; i < items.length; i++) {
+            boolean on = i == sel;
+            float tw = text(c, items[i], x, y, 11, on ? FG : FAINT, on ? CJKB : CJK);
+            if (on) round(c, x, y + dp(5), x + tw, y + dp(6.6f), 1f, ACC);
+            x += tw + gap;
+        }
+        return total;
+    }
 
     // ------------------------------------------------------------ 图形小件
     static void glyphScreen(Canvas c, float cx, float cy, boolean on) {

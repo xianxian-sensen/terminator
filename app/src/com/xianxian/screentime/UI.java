@@ -40,7 +40,8 @@ public class UI {
         Painter.VM vm;
         final List<Painter.Day> days = new ArrayList<>();
         int tab = 0;
-        int mode = 0;
+        int pm = 0;
+        int raw = 0;
         boolean settings = false;
         String detailPkg = null;
         Painter.App detailApp;
@@ -139,7 +140,8 @@ public class UI {
                 }
             }
             if (data != null) {
-                vm = data.toVM(tab, mode);
+                vm = data.toVM(tab, raw);
+                vm.pm = pm;
                 vm.limitMin = limitMin;
                 vm.days.addAll(days);
             } else {
@@ -245,12 +247,10 @@ public class UI {
             if (!granted || vm == null) {
                 return drawPermission(c, w);
             }
-            switch (tab) {
-                case Painter.TAB_APPS: return PageApps.draw(c, w, vm);
-                case Painter.TAB_TREND: return PageTrend.draw(c, w, vm);
-                case Painter.TAB_RETRO: return PageRetro.draw(c, w, vm, stored, firstTs);
-                default: return PageTimeline.draw(c, w, vm);
+            if (tab == Painter.TAB_HISTORY) {
+                return PageHistory.draw(c, w, vm, stored, firstTs);
             }
+            return PageToday.draw(c, w, vm);
         }
 
         float drawPermission(Canvas c, float w) {
@@ -364,8 +364,17 @@ public class UI {
             }
             if (key.startsWith("seg:")) {
                 int m = Integer.parseInt(key.substring(4));
-                if (mode != m) {
-                    mode = m;
+                if (raw != m) {
+                    raw = m;
+                    scrollY = 0;
+                    rebuild();
+                }
+                return;
+            }
+            if (key.startsWith("pm:")) {
+                int m = Integer.parseInt(key.substring(3));
+                if (pm != m) {
+                    pm = m;
                     scrollY = 0;
                     rebuild();
                 }
