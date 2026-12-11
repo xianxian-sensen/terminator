@@ -265,15 +265,18 @@ public class Painter {
         float gx = w - dp(30), gy = dp(26);
         P.reset();
         P.setStyle(Paint.Style.STROKE);
-        P.setStrokeWidth(dp(1.5f));
+        P.setStrokeWidth(dp(1.6f));
         P.setColor(tab == TAB_SETTINGS ? ACC : MUTED);
-        c.drawCircle(gx, gy, dp(4.6f), P);
+        c.drawCircle(gx, gy, dp(5.6f), P);
+        P.setStrokeWidth(dp(2.2f));
         for (int i = 0; i < 8; i++) {
-            double a = Math.PI * 2 * i / 8.0;
+            double a = Math.PI * 2 * i / 8.0 + Math.PI / 8.0;
             float c1 = (float) Math.cos(a), s1 = (float) Math.sin(a);
-            c.drawLine(gx + c1 * dp(6.4f), gy + s1 * dp(6.4f),
-                    gx + c1 * dp(8.2f), gy + s1 * dp(8.2f), P);
+            c.drawLine(gx + c1 * dp(6.2f), gy + s1 * dp(6.2f),
+                    gx + c1 * dp(8.0f), gy + s1 * dp(8.0f), P);
         }
+        P.setStyle(Paint.Style.FILL);
+        c.drawCircle(gx, gy, dp(1.9f), P);
 
         // tabs
         float x = dp(20);
