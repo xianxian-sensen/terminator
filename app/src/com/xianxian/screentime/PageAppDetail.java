@@ -12,8 +12,11 @@ import java.util.Locale;
 /** 应用详情：点应用列表里的一行就到这里。 */
 public class PageAppDetail {
 
+    public static final String[] CATS = {"自动", "社交", "视频", "游戏", "学习", "工具", "购物", "音乐", "影像", "其他"};
+
     public static float draw(Canvas c, float w, Painter.VM v, Painter.App app, int rank, int total,
-                             long[] daily, long installTs, String version) {
+                             long[] daily, long installTs, String version,
+                             String catOverride, boolean picking) {
         float y = Painter.dp(28);
 
         // ---- 头部
@@ -26,12 +29,44 @@ public class PageAppDetail {
         y += Painter.dp(18);
 
         String tag = app.cat == null ? Cats.OTHER : app.cat;
-        float tw = Painter.width(tag, 11, Painter.CJK) + Painter.dp(20);
-        Painter.round(c, w / 2f - tw / 2f, y, w / 2f + tw / 2f, y + Painter.dp(22), 11f, Painter.S1);
-        Painter.textC(c, tag, w / 2f, y + Painter.dp(15), 11, Painter.MUTED, Painter.CJK);
-        y += Painter.dp(40);
+        float tw = Painter.width(tag, 11, Painter.CJK) + Painter.dp(28);
+        Painter.round(c, w / 2f - tw / 2f, y, w / 2f + tw / 2f, y + Painter.dp(24), 12f,
+                picking ? Painter.S2 : Painter.S1);
+        Painter.textC(c, tag, w / 2f, y + Painter.dp(16), 11, Painter.FG, Painter.CJK);
+        Painter.hit(w / 2f - tw / 2f, y, w / 2f + tw / 2f, y + Painter.dp(24), "pickcat");
+        y += Painter.dp(picking ? 34 : 22);
+
+        if (picking) {
+            // 分类选择网格
+            int cols = 3;
+            float gap = Painter.dp(8);
+            float bw = (w - Painter.dp(40) - gap * (cols - 1)) / cols;
+            float bh = Painter.dp(34);
+            for (int i = 0; i < CATS.length; i++) {
+                int row = i / cols, col = i % cols;
+                float bx = Painter.dp(20) + col * (bw + gap);
+                float by = y + row * (bh + gap);
+                boolean on;
+                if (i == 0) on = (catOverride == null || catOverride.length() == 0);
+                else on = catOverride != null && catOverride.equals(CATS[i]);
+                Painter.round(c, bx, by, bx + bw, by + bh, 8f, on ? Painter.ACC : Painter.S1);
+                Painter.textC(c, CATS[i], bx + bw / 2f, by + bh / 2f + Painter.dp(4), 12,
+                        on ? 0xFFFFFFFF : Painter.MUTED, on ? Painter.CJKB : Painter.CJK);
+                Painter.hit(bx, by, bx + bw, by + bh,
+                        "setcat:" + (i == 0 ? "auto" : CATS[i]));
+            }
+            int rows = (CATS.length + cols - 1) / cols;
+            y += rows * (bh + gap) + Painter.dp(4);
+            Painter.textC(c, "选「自动」恢复按包名猜的分类", w / 2f, y + Painter.dp(12), 10,
+                    Painter.FAINT, Painter.CJK);
+            y += Painter.dp(26);
+        } else {
+            Painter.textC(c, "点标签可以改分类", w / 2f, y, 10, Painter.FAINT, Painter.CJK);
+            y += Painter.dp(16);
+        }
 
         Painter.hr(c, w, y);
+        y += Painter.dp(10);
 
         // ---- 今日
         y += Painter.dp(28);

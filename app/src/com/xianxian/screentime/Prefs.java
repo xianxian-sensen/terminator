@@ -38,6 +38,18 @@ public class Prefs {
         try { p(c).edit().putBoolean("seconds", v).apply(); } catch (Throwable ignored) { }
     }
 
+    /** 用户手动指定的分类，null 表示用自动判断的 */
+    public static String catOverride(Context c, String pkg) {
+        try { return p(c).getString("cat:" + pkg, null); } catch (Throwable t) { return null; }
+    }
+
+    public static void setCatOverride(Context c, String pkg, String cat) {
+        try {
+            if (cat == null) p(c).edit().remove("cat:" + pkg).apply();
+            else p(c).edit().putString("cat:" + pkg, cat).apply();
+        } catch (Throwable ignored) { }
+    }
+
     /** 已经提醒过的那一天（0 点时间戳），避免同一天重复提醒 */
     public static long notifiedDay(Context c) {
         try { return p(c).getLong("notified", 0); } catch (Throwable t) { return 0; }

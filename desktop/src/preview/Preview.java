@@ -75,7 +75,7 @@ public class Preview {
         Canvas hc = new Canvas(head);
         hc.g.setColor(new java.awt.Color(0x08090A));
         hc.g.fillRect(0, 0, pw, hh);
-        if ("detail".equals(page)) {
+        if ("detail".equals(page) || "detailpick".equals(page)) {
             Painter.VM vm = vm();
             Painter.headerDetail(hc, pw, vm.apps.get(0).label);
         } else {
@@ -105,8 +105,9 @@ public class Preview {
                 daily[i] = (long) (rnd * 1.6 * 3600000L);
             }
             daily[90] = v.apps.get(0).ms;
+            boolean pick = "detailpick".equals(page);
             PageAppDetail.draw(bc, pw, v, v.apps.get(0), 1, v.apps.size(), daily,
-                    now - 137L * 86400000L, "5.67.230005679");
+                    now - 137L * 86400000L, "5.67.230005679", pick ? "社交" : null, pick);
         }
 
         g = out.createGraphics();

@@ -198,7 +198,8 @@ public class Data {
                 au = new AppUse();
                 au.pkg = s.pkg;
                 au.label = labelOf(pm, s.pkg);
-                au.cat = Cats.of(s.pkg, au.label);
+                String ov = Prefs.catOverride(ctx, s.pkg);
+                au.cat = (ov != null && ov.length() > 0) ? ov : Cats.of(s.pkg, au.label);
                 au.minutes = new boolean[1440];
                 byPkg.put(s.pkg, au);
                 d.labels.put(s.pkg, au.label);

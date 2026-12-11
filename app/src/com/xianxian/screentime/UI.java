@@ -49,6 +49,8 @@ public class UI {
         long[] detailDaily;
         long detailInstall;
         String detailVersion;
+        String detailCatOverride;
+        boolean picking = false;
         int limitMin;
         boolean remind;
         boolean seconds;
@@ -155,6 +157,7 @@ public class UI {
         void openDetail(String pkg) {
             if (pkg == null || pkg.length() == 0) return;
             detailPkg = pkg;
+            picking = false;
             scrollY = 0;
             loadDetail();
             invalidate();
@@ -167,7 +170,12 @@ public class UI {
             detailDaily = null;
             detailInstall = 0;
             detailVersion = null;
+            detailCatOverride = null;
             if (detailPkg == null || vm == null) return;
+            try {
+                detailCatOverride = Prefs.catOverride(act, detailPkg);
+            } catch (Throwable ignored) {
+            }
             for (int i = 0; i < vm.apps.size(); i++) {
                 Painter.App a = vm.apps.get(i);
                 if (detailPkg.equals(a.pkg)) {
@@ -239,7 +247,7 @@ public class UI {
                     return dp(300);
                 }
                 return PageAppDetail.draw(c, w, vm, detailApp, detailRank, detailTotal,
-                        detailDaily, detailInstall, detailVersion);
+                        detailDaily, detailInstall, detailVersion, detailCatOverride, picking);
             }
             if (settings) {
                 return PageSettings.draw(c, w, limitMin, remind, seconds, stored, firstTs);
@@ -303,6 +311,7 @@ public class UI {
         boolean back() {
             if (detailPkg != null) {
                 detailPkg = null;
+                picking = false;
                 scrollY = 0;
                 invalidate();
                 return true;
@@ -378,6 +387,21 @@ public class UI {
                     scrollY = 0;
                     rebuild();
                 }
+                return;
+            }
+            if (key.equals("pickcat")) {
+                picking = !picking;
+                invalidate();
+                return;
+            }
+            if (key.startsWith("setcat:")) {
+                String v = key.substring(7);
+                if (detailPkg != null) {
+                    Prefs.setCatOverride(act, detailPkg, "auto".equals(v) ? null : v);
+                }
+                picking = false;
+                // 分类是在 Data.load 里算的，必须重新读一遍数据
+                reload();
                 return;
             }
             if (key.startsWith("app:")) {
