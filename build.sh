@@ -54,14 +54,25 @@ with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED
 PY
 zipalign -f 4 $OUT/unsigned.apk $OUT/aligned.apk
 
-if [ ! -f debug.keystore ]; then
-  keytool -genkeypair -v -keystore debug.keystore -storepass android -keypass android \
-    -alias dsh -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=ScreenTime, OU=DSH, O=DSH, L=Zhaoqing, S=Guangdong, C=CN" >/dev/null 2>&1
+# 签名：正式 keystore 不进 git，密码从环境变量或 ks.env 读。
+# 丢了就再也签不出能覆盖升级的包（签名变了必须先卸载，卸载会清数据）。
+KS=${KS:-release.keystore}
+if [ -n "$KS_PASS" ]; then
+  PASS=$KS_PASS
+elif [ -f ks.env ]; then
+  . ./ks.env
+  PASS=$KS_PASS
+else
+  echo "缺少签名密码：设置 KS_PASS 环境变量，或建一个只有一行 KS_PASS=... 的 ks.env" >&2
+  exit 1
+fi
+if [ ! -f "$KS" ]; then
+  echo "找不到 keystore：$KS（这个文件必须长期保管，不要删）" >&2
+  exit 1
 fi
 
 java -jar $BT/lib/apksigner.jar sign \
-  --ks debug.keystore --ks-pass pass:android --key-pass pass:android \
+  --ks "$KS" --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
   --out "$OUT/$APK_NAME" $OUT/aligned.apk
 
 echo "[6/6] 完成"

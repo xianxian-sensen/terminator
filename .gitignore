@@ -5,3 +5,5 @@ debug.keystore
 
 tools/out/
 docs/ref-*.jpg
+release.keystore
+ks.env

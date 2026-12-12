@@ -21,6 +21,20 @@ javac / d8 / apksigner 走 JDK。`build.sh` 五步出包，改一行代码到 AP
 - `/opt/android/android-15/`（build-tools：aapt2、zipalign、d8.jar、apksigner.jar）
 - `/opt/qemu/qemu-x86_64-static` + `/opt/x86root`（x86_64 运行库，供 aapt2 使用）
 
+### 签名
+
+构建需要正式签名，否则一装不上更新、二升级要卸载。仓库根目录放这两样（都不进 git）：
+
+```
+release.keystore            正式签名，RSA 4096，别名 terminator
+ks.env                      只有一行：KS_PASS=<密码>
+```
+
+也可以直接用环境变量：`KS_PASS=xxx ./build.sh`。
+
+**keystore 丢了就再也签不出一致的包**，务必在别处存一份副本。
+签名一旦更换，旧版本必须先卸载才能装新的，卸载会清掉 App 私有目录里的备份。
+
 ## 安装
 
 ```sh
