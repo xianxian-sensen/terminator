@@ -2,3 +2,6 @@ build/
 desktop/out/
 *.apk
 debug.keystore
+
+tools/out/
+docs/ref-*.jpg

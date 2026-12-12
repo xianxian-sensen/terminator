@@ -8,10 +8,16 @@ import android.content.Intent;
 public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         final Context ctx = c.getApplicationContext();
+        final PendingResult pr = goAsync();
         new Thread(new Runnable() {
             public void run() {
-                Store.capture(ctx);
-                Store.schedule(ctx);
+                try {
+                    Store.capture(ctx);
+                    Store.schedule(ctx);
+                } catch (Throwable ignored) {
+                } finally {
+                    pr.finish();
+                }
             }
         }).start();
     }

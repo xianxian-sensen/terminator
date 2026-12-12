@@ -76,6 +76,16 @@ public class Data {
         long dur;
     }
 
+    /** (from, to) 之间有没有息屏事件；offs 按时间升序 */
+    static boolean offBetween(ArrayList<Long> offs, long from, long to) {
+        for (int i = 0; i < offs.size(); i++) {
+            long t = offs.get(i);
+            if (t >= to) break;
+            if (t >= from) return true;
+        }
+        return false;
+    }
+
     public static Data load(Context ctx) {
         Data d = new Data();
         long now = System.currentTimeMillis();
@@ -118,6 +128,7 @@ public class Data {
         long screenStart = 0;
         final HashMap<Long, Long> closeDur = new HashMap<>();
         final ArrayList<Painter.Session> tmp = new ArrayList<>();
+        final ArrayList<Long> offs = new ArrayList<>();
 
         for (R r : raws) {
             switch (r.type) {
@@ -125,6 +136,7 @@ public class Data {
                     if (!screenOn) { screenOn = true; screenStart = r.ts; }
                     break;
                 case T_SCREEN_OFF:
+                    offs.add(r.ts);
                     if (screenOn) {
                         markRange(d.minuteOn, screenStart, r.ts, dayStart);
                         d.screenOnMs += Math.max(0, r.ts - screenStart);
@@ -179,7 +191,9 @@ public class Data {
             if (n > 0) {
                 Painter.Session last = d.sessions.get(n - 1);
                 long gap = s.start - last.end;
-                if (eq(last.pkg, s.pkg) && gap >= 0 && gap < 90000L) {
+                // 中间夹了息屏就不能合并，否则黑屏的几十秒会被算成使用时长
+                if (eq(last.pkg, s.pkg) && gap >= 0 && gap < 90000L
+                        && !offBetween(offs, last.end, s.start)) {
                     last.end = s.end;
                     last.ongoing = s.ongoing;
                     last.opens++;
@@ -498,7 +512,17 @@ public class Data {
         return pkg;
     }
 
+    // 图标缓存：每次 reload 都重新建几十张 26dp 的 Bitmap 纯属浪费
+    private static final java.util.LinkedHashMap<String, Bitmap> ICON_CACHE =
+            new java.util.LinkedHashMap<String, Bitmap>(32, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Bitmap> eldest) {
+                    return size() > 96;
+                }
+            };
+
     private static Bitmap iconOf(PackageManager pm, String pkg, float density) {
+        Bitmap hit = ICON_CACHE.get(pkg);
+        if (hit != null) return hit;
         try {
             ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
             Drawable dr = pm.getApplicationIcon(ai);
@@ -511,6 +535,7 @@ public class Data {
             c.clipPath(p);
             dr.setBounds(0, 0, size, size);
             dr.draw(c);
+            ICON_CACHE.put(pkg, bmp);
             return bmp;
         } catch (Throwable t) {
             return null;

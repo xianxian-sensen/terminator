@@ -28,7 +28,7 @@ public class Painter {
     public static final int S2 = 0xFF1C1D1F;
     public static final int FG = 0xFFF7F8F8;
     public static final int MUTED = 0xFF8A8F98;
-    public static final int FAINT = 0xFF5C5F6A;
+    public static final int FAINT = 0xFF6B6F7B;
     public static final int DIV = 0xFF17191D;
     public static final int BORDER = 0xFF23252A;
     public static final int ACC = 0xFF5E6AD2;

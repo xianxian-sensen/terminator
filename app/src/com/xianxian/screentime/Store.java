@@ -57,14 +57,15 @@ public class Store extends SQLiteOpenHelper {
             cal.set(Calendar.MILLISECOND, 0);
             long dayStart = cal.getTimeInMillis();
 
+            // 系统只留大约 10 天的 UsageEvents。每次往回抄满整个窗口，
+            // 靠主键去重所以幂等；这样万一一两天没抄到（闹钟被 ROM 掐掉），
+            // 中间那几天也不会永久丢失。
+            long horizon = now - 9L * 86400000L;
             long from;
             if (last <= 0) {
-                // 第一次：只抄今天，太早的系统也没有
-                from = dayStart;
+                from = horizon;                       // 第一次装：把系统里还剩的全抄下来
             } else {
-                from = Math.max(dayStart, last - 60000L);
-                // 跨天时把昨天剩下的也补上
-                if (last < dayStart) from = dayStart - 86400000L;
+                from = Math.max(last - 60000L, horizon);
             }
 
             UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
@@ -72,17 +73,30 @@ public class Store extends SQLiteOpenHelper {
             if (ue == null) return 0;
             UsageEvents.Event e = new UsageEvents.Event();
             int n = 0;
+            // 同时把每段「打开了多久」算进 dur 列，导出的 CSV 才有信息量
+            java.util.HashMap<String, Long> openAt = new java.util.HashMap<>();
             db.beginTransaction();
             try {
                 while (ue.hasNextEvent()) {
                     ue.getNextEvent(e);
                     int t = Data.mapType(e.getEventType());
                     if (t == 0) continue;
+                    String pk = e.getPackageName();
+                    if (pk == null) pk = "";
+                    long dur = 0;
+                    if (t == Data.T_APP_OPEN) {
+                        openAt.put(pk, e.getTimeStamp());
+                    } else if (t == Data.T_APP_CLOSE) {
+                        Long st = openAt.remove(pk);
+                        if (st != null) dur = Math.max(0, e.getTimeStamp() - st);
+                    } else if (t == Data.T_SCREEN_OFF) {
+                        openAt.clear();
+                    }
                     ContentValues v = new ContentValues();
                     v.put("ts", e.getTimeStamp());
                     v.put("type", t);
-                    String pk = e.getPackageName();
-                    v.put("pkg", pk == null ? "" : pk);
+                    v.put("dur", dur);
+                    v.put("pkg", pk);
                     if (db.insertWithOnConflict("ev", null, v, SQLiteDatabase.CONFLICT_IGNORE) > 0) n++;
                 }
                 db.setTransactionSuccessful();

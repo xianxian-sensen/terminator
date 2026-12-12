@@ -111,39 +111,76 @@ public class UI {
             invalidate();
         }
 
+        // 数据加载一律走这条后台线程，主线程只负责合并和绘制。
+        // 以前每次 60 秒 tick 都在主线程里 query 事件 + 建几十张图标 + 扫 91 天存档，
+        // 数据一多就会掉帧甚至 ANR。
+        final java.util.concurrent.ExecutorService io =
+                java.util.concurrent.Executors.newSingleThreadExecutor();
+        int loadSeq = 0;
+        boolean ready = false;
+
         void reload() {
             granted = MainActivity.hasUsageAccess(act);
             limitMin = Prefs.limitMin(act);
             remind = Prefs.remind(act);
             seconds = Prefs.seconds(act);
             Painter.SECONDS = seconds;
-            try {
-                stored = Store.count(act);
-                firstTs = Store.firstTs(act);
-            } catch (Throwable ignored) {
-            }
-            try {
-                data = granted ? Data.load(act) : null;
-            } catch (Throwable t) {
-                data = null;
-            }
-            rebuild();
+            loadAsync();
         }
 
+        void loadAsync() {
+            final int seq = ++loadSeq;
+            final Context app = act.getApplicationContext();
+            final boolean grant = granted;
+            io.execute(new Runnable() {
+                public void run() {
+                    int st = 0;
+                    long ft = 0;
+                    Data d = null;
+                    final List<Painter.Day> ds = new ArrayList<>();
+                    try {
+                        st = Store.count(app);
+                        ft = Store.firstTs(app);
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        d = grant ? Data.load(app) : null;
+                    } catch (Throwable ignored) {
+                        d = null;
+                    }
+                    if (grant) {
+                        try {
+                            ds.addAll(History.load(app, 91));
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    final Data fd = d;
+                    final int fst = st;
+                    final long fft = ft;
+                    h.post(new Runnable() {
+                        public void run() {
+                            if (seq != loadSeq) return;   // 已有更新的一次在排队，旧的作废
+                            stored = fst;
+                            firstTs = fft;
+                            data = fd;
+                            days.clear();
+                            days.addAll(ds);
+                            ready = true;
+                            rebuild();
+                        }
+                    });
+                }
+            });
+        }
+
+        // 只做合并 + 建 VM，重的取数在 loadAsync 里
         void rebuild() {
-            days.clear();
-            if (granted) {
-                try {
-                    days.addAll(History.load(act, 91));
-                } catch (Throwable ignored) {
-                }
-                // 今天用内存里的实时值覆盖（DB 可能还没抄完）
-                if (!days.isEmpty() && data != null) {
-                    Painter.Day td = days.get(days.size() - 1);
-                    if (data.screenOnMs > td.screenOnMs) td.screenOnMs = data.screenOnMs;
-                    if (data.unlocks > td.unlocks) td.unlocks = data.unlocks;
-                    if (data.screenOnMs > 0) td.hasData = true;
-                }
+            // 今天用内存里的实时值覆盖（DB 可能还没抄完）
+            if (granted && !days.isEmpty() && data != null) {
+                Painter.Day td = days.get(days.size() - 1);
+                if (data.screenOnMs > td.screenOnMs) td.screenOnMs = data.screenOnMs;
+                if (data.unlocks > td.unlocks) td.unlocks = data.unlocks;
+                if (data.screenOnMs > 0) td.hasData = true;
             }
             if (data != null) {
                 vm = data.toVM(tab, raw);
@@ -284,6 +321,7 @@ public class UI {
 
         // ---------------------------------------------------------- 绘制
         @Override protected void onDraw(Canvas c) {
+            if (!ready) return;          // 首次取数还没回来，先留背景色，别闪一下"没有数据"
             int w = getWidth(), hh = getHeight();
             int pt = getPaddingTop();
             int pb = getPaddingBottom();

@@ -30,7 +30,7 @@ public class PageSettings {
             Painter.round(c, bx, by, bx + bw, by + bh, 8f, on ? Painter.ACC : Painter.S1);
             Painter.textC(c, names[i], bx + bw / 2f, by + bh / 2f + Painter.dp(4), 12,
                     on ? 0xFFFFFFFF : Painter.MUTED, on ? Painter.CJKB : Painter.CJK);
-            Painter.hit(by, by + bh, "limit:" + opts[i]);
+            Painter.hit(bx, by, bx + bw, by + bh, "limit:" + opts[i]);
         }
         y = by + bh + Painter.dp(22);
 

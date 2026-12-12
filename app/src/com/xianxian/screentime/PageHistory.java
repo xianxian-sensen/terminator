@@ -55,7 +55,8 @@ public class PageHistory {
         // 七根柱
         float barsTop = y + Painter.dp(96), barsH = Painter.dp(104);
         long max = 1;
-        for (Painter.Day d : all) if (d.screenOnMs > max) max = d.screenOnMs;
+        // 只按本周自己的最大值缩放：拿 91 天的峰值当尺子会把本周压扁
+        for (Painter.Day d : week) if (d.screenOnMs > max) max = d.screenOnMs;
         float gap = Painter.dp(7);
         float bw = (x1 - x0 - gap * 6) / 7f;
         for (int i = 0; i < 7; i++) {
@@ -73,8 +74,8 @@ public class PageHistory {
                             barsTop + barsH - bh + Painter.dp(3), 1.5f, Painter.AMBER);
                 }
                 String s = Painter.durShort(d.screenOnMs);
-                if (s.length() > 4) s = s.replace("m", "");
-                Painter.textC(c, s, bx + bw / 2f, barsTop + barsH - bh - Painter.dp(6), 9,
+                Painter.textC(c, s, bx + bw / 2f, barsTop + barsH - bh - Painter.dp(6),
+                        s.length() > 4 ? 8 : 9,
                         d.today ? Painter.FG : Painter.FAINT, Painter.INTER);
             }
             String wd = d.weekday.length() >= 2 ? d.weekday.substring(1) : "";
