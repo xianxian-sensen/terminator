@@ -218,11 +218,9 @@ public class PageAppDetail {
 
     static void rows(Canvas c, float w, float y, String k, String val) {
         Painter.text(c, k, Painter.dp(20), y, 11, Painter.MUTED, Painter.CJK);
-        String v = val;
-        float maxW = w - Painter.dp(140);
-        while (Painter.width(v, 11, Painter.CJK) > maxW && v.length() > 1) {
-            v = v.substring(0, v.length() - 1);
-        }
+        // 统一用省略号截断，别把「2023年11月8日」切成「2023年11」
+        float kw = Painter.width(k, 11, Painter.CJK) + Painter.dp(16);
+        String v = Painter.ellipsize(val, w - Painter.dp(40) - kw, 11, Painter.CJK);
         Painter.textR(c, v, w - Painter.dp(20), y, 11, Painter.FG, Painter.CJK);
     }
 }

@@ -7,6 +7,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.drawable.Drawable;
 
@@ -529,12 +530,15 @@ public class Data {
             int size = (int) (26 * density);
             Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(bmp);
-            Path p = new Path();
-            float r = size * 0.24f;
-            p.addRoundRect(0, 0, size, size, r, r, Path.Direction.CW);
-            c.clipPath(p);
             dr.setBounds(0, 0, size, size);
             dr.draw(c);
+            // 圆角用 DST_IN 蒙版裁：clipPath 不带抗锯齿，实机上四个角是毛的
+            float r = size * 0.24f;
+            Paint mp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            mp.setColor(0xFFFFFFFF);
+            mp.setXfermode(new android.graphics.PorterDuffXfermode(
+                    android.graphics.PorterDuff.Mode.DST_IN));
+            c.drawRoundRect(new android.graphics.RectF(0, 0, size, size), r, r, mp);
             ICON_CACHE.put(pkg, bmp);
             return bmp;
         } catch (Throwable t) {

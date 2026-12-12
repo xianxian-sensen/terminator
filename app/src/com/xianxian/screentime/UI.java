@@ -8,6 +8,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.provider.Settings;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Scroller;
@@ -69,6 +70,8 @@ public class UI {
 
         float downY, lastY;
         boolean dragging;
+        String pressedKey;      // 按下去还没抬手的那一项，用来画按压反馈
+        VelocityTracker vt;
         final Scroller scroller;
         final int slop;
 
@@ -343,6 +346,14 @@ public class UI {
                 contentH = dp(600);
                 drawError(c, w, t);
             }
+            // 按压反馈：手指按住哪一行，哪一行就亮一点
+            if (pressedKey != null) {
+                float[] r = Painter.hitRect(pressedKey);
+                if (r != null) {
+                    P.setColor(0x16FFFFFF);
+                    c.drawRect(r[0], r[1], r[2], r[3], P);
+                }
+            }
             c.restore();
 
             maxScroll = Math.max(0, contentH - (bodyBottom - bodyTop));
@@ -554,12 +565,22 @@ public class UI {
                     downY = lastY = y;
                     dragging = false;
                     scroller.forceFinished(true);
+                    if (vt == null) vt = VelocityTracker.obtain();
+                    else vt.clear();
+                    vt.addMovement(e);
+                    pressedKey = ready ? Painter.hitAt(x, y - bodyTop + scrollY) : null;
+                    invalidate();
                     return true;
                 case MotionEvent.ACTION_MOVE: {
+                    if (vt != null) vt.addMovement(e);
                     float dy = lastY - y;
                     lastY = y;
                     if (Math.abs(y - downY) > slop || dragging) {
                         dragging = true;
+                        if (pressedKey != null) {
+                            pressedKey = null;
+                            invalidate();
+                        }
                         scrollY += dy;
                         if (scrollY < 0) scrollY = 0;
                         if (scrollY > maxScroll) scrollY = maxScroll;
@@ -569,13 +590,27 @@ public class UI {
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    if (pressedKey != null) {
+                        pressedKey = null;
+                        invalidate();
+                    }
                     if (!dragging) {
                         tap(x, y, w);
                     } else if (e.getAction() == MotionEvent.ACTION_UP) {
-                        float v = -(lastY - downY) * 8f;
-                        scroller.fling(0, (int) scrollY, 0, (int) v, 0, 0, 0, (int) maxScroll);
+                        // 用真实速度，别再用「位移乘 8」——那样快滑慢滑手感一样
+                        float v = 0;
+                        if (vt != null) {
+                            vt.addMovement(e);
+                            vt.computeCurrentVelocity(1000);
+                            v = -vt.getYVelocity();
+                        }
+                        if (Math.abs(v) < 120f) v = 0;
+                        scroller.fling(0, (int) scrollY, 0, (int) v,
+                                0, 0, 0, (int) Math.max(0, maxScroll));
                         invalidate();
                     }
+                    if (vt != null) vt.recycle();
+                    vt = null;
                     dragging = false;
                     return true;
                 default:

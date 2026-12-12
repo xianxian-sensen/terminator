@@ -36,8 +36,10 @@ public class PageHistory {
 
         String[] dl = Painter.durLong(wkTotal);
         float px = x0;
-        px += Painter.text(c, dl[0], px, y + Painter.dp(52), 36, Painter.FG, Painter.INTER);
-        px += Painter.text(c, " 小时 ", px, y + Painter.dp(52), 14, Painter.MUTED, Painter.CJK);
+        if (dl[0].length() > 0) {
+            px += Painter.text(c, dl[0], px, y + Painter.dp(52), 36, Painter.FG, Painter.INTER);
+            px += Painter.text(c, " 小时 ", px, y + Painter.dp(52), 14, Painter.MUTED, Painter.CJK);
+        }
         px += Painter.text(c, dl[1], px, y + Painter.dp(52), 36, Painter.FG, Painter.INTER);
         px += Painter.text(c, " 分", px, y + Painter.dp(52), 14, Painter.MUTED, Painter.CJK);
 
@@ -66,6 +68,8 @@ public class PageHistory {
             float bx = x0 + i * (bw + gap);
             int col = d.today ? Painter.ACC : 0xFF474C57;
             boolean over = v.limitMin > 0 && d.screenOnMs > v.limitMin * 60000L;
+            // 没到的日子也画一条轨道，右边不会突然断成空白
+            Painter.round(c, bx, barsTop, bx + bw, barsTop + barsH, 3f, Painter.TRACK);
             if (d.screenOnMs > 0) {
                 Painter.round(c, bx, barsTop + barsH - bh, bx + bw, barsTop + barsH, 3f, col);
                 // 超了上限只在柱顶压一条琥珀色，不整根变黄
@@ -75,8 +79,8 @@ public class PageHistory {
                 }
                 String s = Painter.durShort(d.screenOnMs);
                 Painter.textC(c, s, bx + bw / 2f, barsTop + barsH - bh - Painter.dp(6),
-                        s.length() > 4 ? 8 : 9,
-                        d.today ? Painter.FG : Painter.FAINT, Painter.INTER);
+                        s.length() > 4 ? 9 : 10,
+                        d.today ? Painter.FG : Painter.MUTED, Painter.INTER);
             }
             String wd = d.weekday.length() >= 2 ? d.weekday.substring(1) : "";
             Painter.textC(c, wd, bx + bw / 2f, barsTop + barsH + Painter.dp(17), 11,
@@ -195,16 +199,19 @@ public class PageHistory {
         y = hbot + Painter.dp(8);
 
         // 图例
-        float lx = x1 - Painter.dp(64);
-        Painter.text(c, "少", lx - Painter.dp(14), y + cell * 0.7f, 9, Painter.FAINT, Painter.CJK);
+        // 图例用固定尺寸，别跟着热力图格子数变大变小
+        float sw = Painter.dp(8);
+        float lx = x1 - Painter.dp(74);
+        float ly = y + Painter.dp(6);
+        Painter.text(c, "少", lx - Painter.dp(13), ly + Painter.dp(7), 9, Painter.FAINT, Painter.CJK);
         for (int i = 0; i < 4; i++) {
             int col = i == 0 ? Painter.TRACK
                     : Painter.mix(0xFF0E1013, Painter.ACC,
                             0.08f + 0.92f * (float) Math.pow(i / 3f, 1.5));
-            Painter.round(c, lx + i * (cell * 0.55f + hgap), y + cell * 0.15f,
-                    lx + i * (cell * 0.55f + hgap) + cell * 0.55f, y + cell * 0.7f, 2f, col);
+            float sx = lx + i * (sw + Painter.dp(3));
+            Painter.round(c, sx, ly, sx + sw, ly + sw, 2f, col);
         }
-        Painter.textR(c, "多", x1, y + cell * 0.7f, 9, Painter.FAINT, Painter.CJK);
+        Painter.textR(c, "多", x1, ly + Painter.dp(7), 9, Painter.FAINT, Painter.CJK);
         y += Painter.dp(30);
 
         long hsum = 0;

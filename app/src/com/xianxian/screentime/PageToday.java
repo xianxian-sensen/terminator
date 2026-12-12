@@ -90,13 +90,15 @@ public class PageToday {
         int tint = s.cat == null ? Painter.ACC : Cats.color(s.cat);
         Painter.icon(c, s.icon, Painter.dp(20), y + Painter.dp(16), Painter.dp(40), s.label, tint);
 
-        Painter.text(c, s.label, Painter.dp(74), y + Painter.dp(30), 15, Painter.FG, Painter.CJK);
-
         String ds = Painter.durShort(s.durMs());
         if (s.ongoing) ds = "进行中";
+        android.graphics.Typeface dtf = s.ongoing ? Painter.CJK : Painter.INTER;
+        float durW = Painter.width(ds, 13, dtf);
+        float labelMax = (w - Painter.dp(20) - durW - Painter.dp(10)) - Painter.dp(74);
+        Painter.text(c, Painter.ellipsize(s.label, labelMax, 15, Painter.CJK),
+                Painter.dp(74), y + Painter.dp(30), 15, Painter.FG, Painter.CJK);
         Painter.textR(c, ds, w - Painter.dp(20), y + Painter.dp(30), 13,
-                s.ongoing ? Painter.ACC : Painter.MUTED,
-                s.ongoing ? Painter.CJK : Painter.INTER);
+                s.ongoing ? Painter.ACC : Painter.MUTED, dtf);
 
         int rc = s.ongoing ? 0xFFB9BEF0 : Painter.FAINT;
         String times = Painter.hm(s.start) + " – " + (s.ongoing ? "" : Painter.hm(s.end));
@@ -113,7 +115,7 @@ public class PageToday {
         float cy = y + Painter.dp(GAP_H) / 2f;
         Painter.rect(c, Painter.dp(38), y + Painter.dp(6), Painter.dp(39), y + Painter.dp(GAP_H - 6),
                 Painter.BORDER);
-        Painter.text(c, "空 " + Painter.durShort(gap), Painter.dp(70), cy + Painter.dp(4), 11,
+        Painter.text(c, "空 " + Painter.durShort(gap), Painter.dp(74), cy + Painter.dp(4), 11,
                 Painter.FAINT, Painter.CJK);
     }
 
@@ -135,13 +137,21 @@ public class PageToday {
         }
         Painter.text(c, Painter.hm(e.ts), Painter.dp(50), cy + Painter.dp(4.5f), 12,
                 live ? 0xFFB9BEF0 : Painter.MUTED, Painter.INTER);
+        float right = w - Painter.dp(20);
+        String durs = e.durMs > 0 ? Painter.durShort(e.durMs) : "";
+        if (durs.length() > 0) {
+            right -= Painter.width(durs, 11, Painter.INTER) + Painter.dp(8);
+        }
+        float nameMax = right - Painter.dp(112)
+                - (action.length() > 0 ? Painter.width(action, 13, Painter.CJK) + Painter.dp(5) : 0f);
         float x = Painter.dp(112);
-        x += Painter.text(c, name, x, cy + Painter.dp(5), 15, Painter.FG, Painter.CJK);
+        x += Painter.text(c, Painter.ellipsize(name, nameMax, 15, Painter.CJK),
+                x, cy + Painter.dp(5), 15, Painter.FG, Painter.CJK);
         if (action.length() > 0) {
             Painter.text(c, action, x + Painter.dp(5), cy + Painter.dp(5), 13, Painter.MUTED, Painter.CJK);
         }
-        if (e.durMs > 0) {
-            Painter.textR(c, Painter.durShort(e.durMs), w - Painter.dp(20), cy + Painter.dp(4),
+        if (durs.length() > 0) {
+            Painter.textR(c, durs, w - Painter.dp(20), cy + Painter.dp(4),
                     11, Painter.MUTED, Painter.INTER);
         }
         if (!live) Painter.hr(c, w, y + h);
@@ -215,15 +225,19 @@ public class PageToday {
         Painter.icon(c, a.icon, Painter.dp(20), y + Painter.dp(14), Painter.dp(40), a.label,
                 Cats.color(a.cat));
 
-        float nx = Painter.dp(74);
-        nx += Painter.text(c, a.label, nx, y + Painter.dp(32), 15, Painter.FG, Painter.CJK);
-        Painter.textR(c, Painter.durShort(a.ms), w - Painter.dp(20), y + Painter.dp(32), 13,
+        String dur = Painter.durShort(a.ms);
+        float durW = Painter.width(dur, 13, Painter.INTER);
+        float labelMax = (w - Painter.dp(20) - durW - Painter.dp(10)) - Painter.dp(74);
+        Painter.text(c, Painter.ellipsize(a.label, labelMax, 15, Painter.CJK),
+                Painter.dp(74), y + Painter.dp(32), 15, Painter.FG, Painter.CJK);
+        Painter.textR(c, dur, w - Painter.dp(20), y + Painter.dp(32), 13,
                 Painter.MUTED, Painter.INTER);
 
         String sub = a.cat;
         if (total > 0) sub += " · " + Math.round(a.ms * 100.0 / total) + "%";
         if (a.opens > 1) sub += " · 打开 " + a.opens + " 次";
-        Painter.text(c, sub, Painter.dp(74), y + Painter.dp(52), 11, Painter.FAINT, Painter.CJK);
+        Painter.text(c, Painter.ellipsize(sub, w - Painter.dp(94), 11, Painter.CJK),
+                Painter.dp(74), y + Painter.dp(52), 11, Painter.FAINT, Painter.CJK);
 
         float bx = Painter.dp(74), bw = w - Painter.dp(20) - bx;
         Painter.round(c, bx, y + Painter.dp(58), bx + bw, y + Painter.dp(61), 1.5f, Painter.TRACK);

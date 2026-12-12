@@ -34,6 +34,8 @@ public class Weeks {
         return slice(all, back() + 7);
     }
 
+    static final String[] WD = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
+
     static List<Painter.Day> slice(List<Painter.Day> all, int offset) {
         List<Painter.Day> out = new ArrayList<>();
         if (all == null || all.isEmpty()) return out;
@@ -44,7 +46,7 @@ public class Weeks {
                 out.add(all.get(idx));
             } else {
                 Painter.Day d = new Painter.Day();
-                d.weekday = "";
+                d.weekday = WD[i];     // 还没到的日子也要有星期，不然图右侧是空的
                 out.add(d);
             }
         }

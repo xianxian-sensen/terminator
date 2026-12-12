@@ -177,9 +177,32 @@ public class Painter {
     }
 
     /** 大号时长："5 小时 12 分" 拆成三段供 hero 混排 */
+    /** 拆成 {小时, 分钟}：不满一小时小时位留空，免得打出「0 小时 45 分」 */
     public static String[] durLong(long ms) {
         long m = Math.max(0, ms) / 60000L;
+        if (m < 60) return new String[]{"", "" + m};
         return new String[]{"" + (m / 60), pad2((int) (m % 60))};
+    }
+
+    /** 太长就加省略号，别硬切也别压到右边的内容上 */
+    public static String ellipsize(String s, float maxW, float sp, Typeface tf) {
+        if (s == null || s.length() == 0) return "";
+        if (maxW <= 0) return "";
+        if (width(s, sp, tf) <= maxW) return s;
+        String ell = "…";
+        float ew = width(ell, sp, tf);
+        int n = s.length();
+        while (n > 0 && width(s.substring(0, n), sp, tf) + ew > maxW) n--;
+        return n > 0 ? s.substring(0, n) + ell : ell;
+    }
+
+    /** 按 key 找命中矩形，给按压反馈用 */
+    public static float[] hitRect(String key) {
+        if (key == null) return null;
+        for (int i = HIT_KEYS.size() - 1; i >= 0; i--) {
+            if (key.equals(HIT_KEYS.get(i))) return HIT_RECTS.get(i);
+        }
+        return null;
     }
 
     public static String pct(long a, long b) {
@@ -337,8 +360,10 @@ public class Painter {
         text(c, label, dp(20), dp(20), 11, MUTED, CJK);
         String[] d = durLong(v.screenOnMs);
         float x = dp(20);
-        x += text(c, d[0], x, dp(72), 40, FG, INTER);
-        x += text(c, " 小时 ", x, dp(72), 15, MUTED, CJK);
+        if (d[0].length() > 0) {
+            x += text(c, d[0], x, dp(72), 40, FG, INTER);
+            x += text(c, " 小时 ", x, dp(72), 15, MUTED, CJK);
+        }
         x += text(c, d[1], x, dp(72), 40, FG, INTER);
         x += text(c, " 分", x, dp(72), 15, MUTED, CJK);
 
