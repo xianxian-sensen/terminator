@@ -61,6 +61,8 @@ public class UI {
         boolean seconds;
         int stored;
         long firstTs;
+        int bakFiles;
+        long bakBytes;
         boolean granted;
 
         float scrollY = 0;
@@ -146,6 +148,7 @@ public class UI {
                         ft = Store.firstTs(app);
                     } catch (Throwable ignored) {
                     }
+                    long[] bs = Store.backupStats(app);
                     try {
                         d = grant ? Data.load(app) : null;
                     } catch (Throwable ignored) {
@@ -160,11 +163,15 @@ public class UI {
                     final Data fd = d;
                     final int fst = st;
                     final long fft = ft;
+                    final int fbf = (int) bs[0];
+                    final long fbb = bs[1];
                     h.post(new Runnable() {
                         public void run() {
                             if (seq != loadSeq) return;   // 已有更新的一次在排队，旧的作废
                             stored = fst;
                             firstTs = fft;
+                            bakFiles = fbf;
+                            bakBytes = fbb;
                             data = fd;
                             days.clear();
                             days.addAll(ds);
@@ -197,6 +204,34 @@ public class UI {
             if (detailPkg != null) loadDetail();
             requestLayout();
             invalidate();
+        }
+
+        /** 把私有目录里的备份文件补回数据库，重复执行不会产生重复记录 */
+        void confirmRestore() {
+            new android.app.AlertDialog.Builder(act)
+                    .setTitle("从备份恢复")
+                    .setMessage("把 App 私有目录里的备份文件重新写回数据库。"
+                            + "已有的记录会跳过，不会重复。")
+                    .setPositiveButton("恢复", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface d, int which) {
+                            final Context app = act.getApplicationContext();
+                            new Thread(new Runnable() {
+                                public void run() {
+                                    final int n = Store.restoreFromBackup(app);
+                                    h.post(new Runnable() {
+                                        public void run() {
+                                            android.widget.Toast.makeText(act,
+                                                    n > 0 ? "补回 " + n + " 条记录" : "没有需要补的记录",
+                                                    android.widget.Toast.LENGTH_SHORT).show();
+                                            reload();
+                                        }
+                                    });
+                                }
+                            }).start();
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
         }
 
         void buildCats() {
@@ -389,7 +424,8 @@ public class UI {
             }
             if (settings) {
                 return PageSettings.draw(c, w, limitMin, remind, seconds,
-                        customCats, customCounts, builtinSummary, stored, firstTs);
+                        customCats, customCounts, builtinSummary, stored, firstTs,
+                        bakFiles, bakBytes);
             }
             if (!granted || vm == null) {
                 return drawPermission(c, w);
@@ -488,6 +524,11 @@ public class UI {
                 seconds = !seconds;
                 Prefs.setSeconds(act, seconds);
                 Painter.SECONDS = seconds;
+                invalidate();
+                return;
+            }
+            if (key.equals("restorebak")) {
+                confirmRestore();
                 invalidate();
                 return;
             }

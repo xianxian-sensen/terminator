@@ -75,6 +75,11 @@ public class Store extends SQLiteOpenHelper {
             int n = 0;
             // 同时把每段「打开了多久」算进 dur 列，导出的 CSV 才有信息量
             java.util.HashMap<String, Long> openAt = new java.util.HashMap<>();
+            // 真正新入库的行，抄完顺手写进自有目录的备份文件
+            final java.util.ArrayList<Long> bTs = new java.util.ArrayList<>();
+            final java.util.ArrayList<Integer> bType = new java.util.ArrayList<>();
+            final java.util.ArrayList<Long> bDur = new java.util.ArrayList<>();
+            final java.util.ArrayList<String> bPkg = new java.util.ArrayList<>();
             db.beginTransaction();
             try {
                 while (ue.hasNextEvent()) {
@@ -97,16 +102,171 @@ public class Store extends SQLiteOpenHelper {
                     v.put("type", t);
                     v.put("dur", dur);
                     v.put("pkg", pk);
-                    if (db.insertWithOnConflict("ev", null, v, SQLiteDatabase.CONFLICT_IGNORE) > 0) n++;
+                    if (db.insertWithOnConflict("ev", null, v, SQLiteDatabase.CONFLICT_IGNORE) > 0) {
+                        n++;
+                        bTs.add(e.getTimeStamp());
+                        bType.add(t);
+                        bDur.add(dur);
+                        bPkg.add(pk);
+                    }
                 }
                 db.setTransactionSuccessful();
             } finally {
                 db.endTransaction();
             }
             s.close();
+            writeBackup(ctx, bTs, bType, bDur, bPkg);
             return n;
         } catch (Throwable t) {
             return -1;
+        }
+    }
+
+    // ------------------------------------------------------ 自有目录备份
+    /**
+     * 系统给的事件抄进来之后，再往 App 私有目录里写一份纯文本日志
+     * （files/backup/ev-YYYY-MM-DD.tsv，一行一条）。数据库坏掉或者被清掉时，
+     * 这份文件就是最后一道保险，不依赖任何权限，也不用用户动手。
+     */
+    public static java.io.File backupDir(Context ctx) {
+        java.io.File d = new java.io.File(ctx.getFilesDir(), "backup");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    static void writeBackup(Context ctx, java.util.ArrayList<Long> ts,
+                            java.util.ArrayList<Integer> type, java.util.ArrayList<Long> dur,
+                            java.util.ArrayList<String> pkg) {
+        if (ts == null || ts.isEmpty()) return;
+        try {
+            java.io.File dir = backupDir(ctx);
+            java.text.SimpleDateFormat dayFmt =
+                    new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA);
+            java.util.LinkedHashMap<String, StringBuilder> byDay = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < ts.size(); i++) {
+                String day = dayFmt.format(new java.util.Date(ts.get(i)));
+                StringBuilder sb = byDay.get(day);
+                if (sb == null) {
+                    sb = new StringBuilder();
+                    byDay.put(day, sb);
+                }
+                sb.append(ts.get(i)).append('\t')
+                        .append(type.get(i)).append('\t')
+                        .append(dur.get(i)).append('\t')
+                        .append(pkg.get(i)).append('\n');
+            }
+            for (java.util.Map.Entry<String, StringBuilder> en : byDay.entrySet()) {
+                java.io.File f = new java.io.File(dir, "ev-" + en.getKey() + ".tsv");
+                java.io.FileOutputStream fo = new java.io.FileOutputStream(f, true);
+                try {
+                    fo.write(en.getValue().toString().getBytes("UTF-8"));
+                } finally {
+                    fo.close();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 备份文件数量与总字节数 */
+    public static long[] backupStats(Context ctx) {
+        long cnt = 0, bytes = 0;
+        try {
+            java.io.File[] fs = backupDir(ctx).listFiles();
+            if (fs != null) {
+                for (java.io.File f : fs) {
+                    if (!f.getName().endsWith(".tsv")) continue;
+                    cnt++;
+                    bytes += f.length();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return new long[]{cnt, bytes};
+    }
+
+    /** 把备份文件里的记录补回数据库（主键去重，重复执行无损），返回新增条数 */
+    public static int restoreFromBackup(Context ctx) {
+        int n = 0;
+        Store s = null;
+        try {
+            java.io.File[] fs = backupDir(ctx).listFiles();
+            if (fs == null || fs.length == 0) return 0;
+            java.util.Arrays.sort(fs, new java.util.Comparator<java.io.File>() {
+                public int compare(java.io.File a, java.io.File b) {
+                    return a.getName().compareTo(b.getName());
+                }
+            });
+            s = new Store(ctx);
+            SQLiteDatabase db = s.getWritableDatabase();
+            db.beginTransaction();
+            try {
+                for (java.io.File f : fs) {
+                    if (!f.getName().endsWith(".tsv")) continue;
+                    java.io.BufferedReader br = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(
+                                    new java.io.FileInputStream(f), "UTF-8"));
+                    try {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            String[] p = line.split("\t", -1);   // -1：包名为空的那几行（亮屏/息屏）也要算一条
+                            if (p.length < 4) continue;
+                            ContentValues v = new ContentValues();
+                            try {
+                                v.put("ts", Long.parseLong(p[0]));
+                                v.put("type", Integer.parseInt(p[1]));
+                                v.put("dur", Long.parseLong(p[2]));
+                            } catch (NumberFormatException bad) {
+                                continue;
+                            }
+                            v.put("pkg", p[3]);
+                            if (db.insertWithOnConflict("ev", null, v,
+                                    SQLiteDatabase.CONFLICT_IGNORE) > 0) n++;
+                        }
+                    } finally {
+                        br.close();
+                    }
+                }
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (s != null) s.close();
+        }
+        return n;
+    }
+
+    /** 库看起来丢了（空库，或最早记录比备份晚两天以上）就从备份补回来 */
+    public static int autoRestore(Context ctx) {
+        try {
+            java.io.File[] fs = backupDir(ctx).listFiles();
+            if (fs == null) return 0;
+            long earliest = Long.MAX_VALUE;
+            for (java.io.File f : fs) {
+                String nm = f.getName();
+                if (!nm.endsWith(".tsv") || nm.length() < 13) continue;
+                try {
+                    long t = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
+                            .parse(nm.substring(3, 13)).getTime();
+                    if (t < earliest) earliest = t;
+                } catch (Throwable ignored) {
+                }
+            }
+            if (earliest == Long.MAX_VALUE) return 0;
+            long cnt = 0, first = 0;
+            try {
+                cnt = count(ctx);
+                first = firstTs(ctx);
+            } catch (Throwable ignored) {
+            }
+            if (cnt <= 0 || (first > 0 && first > earliest + 2L * 86400000L)) {
+                return restoreFromBackup(ctx);
+            }
+            return 0;
+        } catch (Throwable ignored) {
+            return 0;
         }
     }
 

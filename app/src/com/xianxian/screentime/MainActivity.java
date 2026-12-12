@@ -41,6 +41,8 @@ public class MainActivity extends Activity {
             final MainActivity self = this;
             new Thread(new Runnable() {
                 public void run() {
+                    // 库像是丢了（清数据、损坏）就先从私有目录的备份补回来
+                    Store.autoRestore(self);
                     Store.capture(self);
                     runOnUiThread(new Runnable() {
                         public void run() {

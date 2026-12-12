@@ -104,7 +104,7 @@ public class Preview {
             counts.add(2);
             counts.add(1);
             PageSettings.draw(bc, pw, 300, true, true, cats, counts,
-                    "社交 2 · 视频 2 · 工具 4 · 影像 1", 18432, ts(0));
+                    "社交 2 · 视频 2 · 工具 4 · 影像 1", 18432, ts(0), 12, 328192);
         }
         else {
             Painter.VM v = vm();

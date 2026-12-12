@@ -10,7 +10,8 @@ public class PageSettings {
 
     public static float draw(Canvas c, float w, int limitMin, boolean remind, boolean seconds,
                              java.util.List<String> customCats, java.util.List<Integer> customCounts,
-                             String builtinSummary, int stored, long firstTs) {
+                             String builtinSummary, int stored, long firstTs,
+                             int bakFiles, long bakBytes) {
         float y = Painter.dp(24);
 
         Painter.text(c, "每日上限", Painter.dp(20), y + Painter.dp(4), 15, Painter.FG, Painter.CJKB);
@@ -114,7 +115,20 @@ public class PageSettings {
         }
         Painter.text(c, "导出给一个 CSV，换手机把它导回来就行", Painter.dp(20), objY + obh + Painter.dp(20),
                 11, Painter.FAINT, Painter.CJK);
-        y = objY + obh + Painter.dp(34);
+
+        // 自有目录里的自动备份
+        float by2 = objY + obh + Painter.dp(40);
+        String bk = bakFiles > 0
+                ? "自动备份 " + bakFiles + " 天 · " + sizeText(bakBytes)
+                : "还没有自动备份";
+        Painter.text(c, bk, Painter.dp(20), by2, 11, Painter.FAINT, Painter.CJK);
+        if (bakFiles > 0) {
+            float rw = Painter.textR(c, "从备份恢复", w - Painter.dp(20), by2, 11,
+                    Painter.ACC, Painter.CJK);
+            Painter.hit(w - Painter.dp(20) - rw - Painter.dp(12), by2 - Painter.dp(14),
+                    w - Painter.dp(20), by2 + Painter.dp(6), "restorebak");
+        }
+        y = by2 + Painter.dp(30);
 
         Painter.hr(c, w, y);
         y += Painter.dp(26);
@@ -125,6 +139,7 @@ public class PageSettings {
         String[] lines = {
                 "数据全部存在这台手机上，不联网、不上传。",
                 "读取的是系统使用记录，系统清掉的话只能靠本地存档。",
+                "抄进来的事件会在私有目录再写一份纯文本备份。",
                 "包名故意没改，升级不会丢数据。",
         };
         float ly = y + Painter.dp(44);
@@ -133,6 +148,12 @@ public class PageSettings {
             ly += Painter.dp(19);
         }
         return ly + Painter.dp(30);
+    }
+
+    static String sizeText(long b) {
+        if (b < 1024) return b + " B";
+        if (b < 1024 * 1024) return (b / 1024) + " KB";
+        return String.format(java.util.Locale.CHINA, "%.1f MB", b / 1048576.0);
     }
 
     static void toggle(Canvas c, float x, float y, boolean on) {
