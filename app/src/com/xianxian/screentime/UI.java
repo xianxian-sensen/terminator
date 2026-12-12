@@ -63,6 +63,7 @@ public class UI {
         long firstTs;
         int bakFiles;
         long bakBytes;
+        String version = "";
         boolean granted;
 
         float scrollY = 0;
@@ -130,7 +131,18 @@ public class UI {
             remind = Prefs.remind(act);
             seconds = Prefs.seconds(act);
             Painter.SECONDS = seconds;
+            version = appVersion(act);
             loadAsync();
+        }
+
+        static String appVersion(Context c) {
+            try {
+                String v = c.getPackageManager()
+                        .getPackageInfo(c.getPackageName(), 0).versionName;
+                return v == null ? "" : v;
+            } catch (Throwable ignored) {
+                return "";
+            }
         }
 
         void loadAsync() {
@@ -425,7 +437,7 @@ public class UI {
             if (settings) {
                 return PageSettings.draw(c, w, limitMin, remind, seconds,
                         customCats, customCounts, builtinSummary, stored, firstTs,
-                        bakFiles, bakBytes);
+                        bakFiles, bakBytes, version);
             }
             if (!granted || vm == null) {
                 return drawPermission(c, w);

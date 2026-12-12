@@ -11,7 +11,7 @@ public class PageSettings {
     public static float draw(Canvas c, float w, int limitMin, boolean remind, boolean seconds,
                              java.util.List<String> customCats, java.util.List<Integer> customCounts,
                              String builtinSummary, int stored, long firstTs,
-                             int bakFiles, long bakBytes) {
+                             int bakFiles, long bakBytes, String version) {
         float y = Painter.dp(24);
 
         Painter.text(c, "每日上限", Painter.dp(20), y + Painter.dp(4), 15, Painter.FG, Painter.CJKB);
@@ -135,7 +135,7 @@ public class PageSettings {
 
         // 关于
         Painter.text(c, "关于", Painter.dp(20), y, 15, Painter.FG, Painter.CJKB);
-        Painter.text(c, "Terminator 1.0", Painter.dp(20), y + Painter.dp(22), 11, Painter.MUTED, Painter.CJK);
+        Painter.text(c, "Terminator " + version, Painter.dp(20), y + Painter.dp(22), 11, Painter.MUTED, Painter.CJK);
         String[] lines = {
                 "数据全部存在这台手机上，不联网、不上传。",
                 "读取的是系统使用记录，系统清掉的话只能靠本地存档。",
